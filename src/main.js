@@ -921,12 +921,18 @@ function saveCurrentGame() {
   saveGame(gameRecord);
 }
 
+// Keeps a game the player has moved in as unfinished, however it is left.
+function saveUnfinished() {
+  if (loaded || isOver() || !chess.history({ verbose: true }).some((m) => m.color === playerColor)) return;
+  saveCurrentGame();
+}
+
 // Leaving ends the game for good: a game with a move of the player's is kept as unfinished, and
 // marking it ended stops the bot, a draw offer and any search from carrying on behind the start screen.
 function leaveGame() {
   if (!loaded && !isOver()) {
+    saveUnfinished();
     ended = { result: '*', text: 'You left this game.' };
-    if (chess.history({ verbose: true }).some((m) => m.color === playerColor)) saveCurrentGame();
   }
   cancelBot();
   cancelPending();
@@ -1090,6 +1096,7 @@ function renderGames(confirmId = null, error = '') {
         renderGames(null, `This game could not be opened. ${parsed.error}`);
         return;
       }
+      saveUnfinished();
       gamesDialog.close();
       hideStart();
       loadGame(parsed, game.color === 'b' ? 'b' : 'w', game);
@@ -1377,6 +1384,7 @@ $('import-form').addEventListener('submit', (e) => {
     accuracy: null,
     categories: [],
   };
+  saveUnfinished();
   saveGame(record);
   importText.value = '';
   importDialog.close();
@@ -1384,6 +1392,8 @@ $('import-form').addEventListener('submit', (e) => {
   loadGame(parsed, color, record);
 });
 $('my-games').addEventListener('click', openGames);
+// pagehide also fires when the tab closes or reloads; a page restored from the back/forward cache carries on with the same game id.
+window.addEventListener('pagehide', saveUnfinished);
 $('games-close').addEventListener('click', () => gamesDialog.close());
 $('level').addEventListener('change', update);
 for (const action of ['first', 'back', 'forward', 'last']) {
