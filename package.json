@@ -1,0 +1,24 @@
+{
+  "name": "chess-coach",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "copy-engine": "node scripts/copy-engine.js",
+    "copy-pieces": "node scripts/copy-pieces.js",
+    "postinstall": "node scripts/copy-engine.js",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run --maxWorkers=1"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "stockfish": "^19.0.1"
+  },
+  "devDependencies": {
+    "chessground": "^9.2.1",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
