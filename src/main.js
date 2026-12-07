@@ -16,7 +16,6 @@ import { evalDisplay } from './evalbar.js';
 import { gamePhase, progressStats, tallyText, verdictTally } from './stats.js';
 import { reducedMotion } from './anim.js';
 import { OPERA_GAME, botPersona, gameFrames, startButtonText } from './start.js';
-import './style.css';
 
 const $ = (id) => document.getElementById(id);
 const startEl = $('start-screen');
