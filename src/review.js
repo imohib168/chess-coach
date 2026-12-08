@@ -1,9 +1,9 @@
 import { Chess } from 'chess.js';
 import { lineValue } from './bot.js';
-import { attackedPieces, capitalise, capturedSquare, isFork } from './coach.js';
+import { attackedPieces, capitalise, capturedSquare, coachReport, isFork, other, theirs, yours } from './coach.js';
 import { ESCAPE_TEXT, LOSING_CP, SAVING_TEXT, drawKind, escapeKind, wasLosing } from './draws.js';
 import { fromUci } from './game.js';
-import { LESSONS, MISTAKE_LOSS, hanging, lossReason, moveReasons, playOut, verdictLabel } from './reasoning.js';
+import { GOOD_MARGIN, LESSONS, MISTAKE_LOSS, hanging, lossReason, moveReasons, playOut, punishment, scoreGap, sentence, verdictLabel, verdictReport } from './reasoning.js';
 
 export const LABELS = ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'];
 // A move scores 100 with no loss and 0 at a blunder's 300 cp; accuracy is the average score.
@@ -135,6 +135,117 @@ export function topMistakes(games, count = 3) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, count)
     .map(([category, total]) => ({ category, count: total, lesson: CATEGORY_LESSONS[category] ?? CATEGORY_LESSONS.Other }));
+}
+
+// moments as reviewGame gives them. Sorting is stable, so on a tie the category that came first stays first.
+export function gameLessons(moments, count = 3) {
+  const groups = new Map();
+  for (const m of moments) groups.set(m.category, [...(groups.get(m.category) ?? []), m.move]);
+  return [...groups]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, count)
+    .map(([category, moves]) => ({ category, moves, lesson: CATEGORY_LESSONS[category] ?? CATEGORY_LESSONS.Other }));
+}
+
+export const moveLabel = (move) => `${move.before.split(' ')[5]}${move.color === 'w' ? '.' : '...'} ${move.san}`;
+
+export function bestText(fen, line, verb) {
+  const parts = moveReasons(fen, line);
+  return `${san(fen, line.move)} ${verb}${parts.length ? `: it ${sentence(parts)}` : ''}.`;
+}
+
+// One step of the guided review. move is the chess.js move; mine whether the player made it; book whether
+// it is still in the opening table; analysis its verdict, best and own lines once analysed; moment the
+// review's key moment there; reply the engine's best line for the player after their move; next the move
+// that followed, as UCI.
+export function walkStep({ move, mine, book, analysis, moment, reply, next }) {
+  const title = `${mine ? 'Your' : 'Their'} move ${moveLabel(move)}`;
+  const lines = mine ? [] : coachReport(move, 'over').lines.map((l) => l.text);
+  const step = { label: null, tone: null, title, lines, better: null, retry: false };
+  if (book) {
+    const parts = mine && analysis ? moveReasons(move.before, analysis.own) : [];
+    lines.push(`It is a known opening move.${parts.length ? ` It ${sentence(parts)}.` : ''}`);
+    return { ...step, label: 'Book', tone: 'book' };
+  }
+  if (!analysis) return step;
+  const { verdict, best, own } = analysis;
+  const { label } = verdict;
+  const fen = move.before;
+  if (mine) {
+    const better = label === 'Best' ? null : { fen, san: san(fen, best.move), line: best };
+    if (moment) {
+      lines.push(moment.reason);
+      if (!['Missed a win', 'Missed a draw'].includes(moment.category)) lines.push(bestText(fen, best, 'was best'));
+    } else {
+      lines.push(verdict.text.replace(/^Your move \S+: \w+\.\s*/, ''));
+      if (label !== 'Best') lines.push(`${capitalise(scoreGap(fen, own, best))}.`);
+    }
+    return { ...step, label: moment?.missed ? 'Missed win' : label, tone: label.toLowerCase(), lines: lines.filter(Boolean), better, retry: Boolean(moment) };
+  }
+  if (label === 'Mistake' || label === 'Blunder') {
+    let gave = `it gave away about ${Math.max(1, Math.round(verdict.loss / 100))} points`;
+    if (own.mate < 0 && !(best.mate < 0)) gave = 'it let you force checkmate';
+    else if (best.mate > 0 && !(own.mate > 0)) gave = 'it let a forced checkmate slip away';
+    lines.push(`Their ${label.toLowerCase()}: ${gave}.`);
+    if (!reply) return { ...step, label, tone: label.toLowerCase() };
+    lines.push(bestText(move.after, reply, next === reply.move ? 'was your best answer, and you found it' : 'was your best answer'));
+    return { ...step, label, tone: label.toLowerCase(), better: { fen: move.after, san: san(move.after, reply.move), line: reply } };
+  }
+  if (label === 'Inaccuracy') lines.push(`A small slip: ${san(fen, best.move)} was better for them.`);
+  return { ...step, label, tone: label.toLowerCase() };
+}
+
+// Success is any move within the coach's good margin of the best one, not only the best move itself.
+export function judgeRetry(fen, uci, lines, own, repeats = false) {
+  const verdict = verdictReport(fen, uci, lines, own, repeats);
+  const ok = verdict.label === 'Best' || (verdict.label !== 'Blunder' && verdict.loss <= GOOD_MARGIN);
+  const tried = san(fen, uci);
+  if (ok) {
+    const parts = moveReasons(fen, own);
+    const why = parts.length ? `It ${sentence(parts)}.` : 'The engine rates it close to the best move.';
+    const top = uci === lines[0].move ? `${tried} is the best move.` : `${tried} is a good move. The engine's top choice was ${san(fen, lines[0].move)}.`;
+    return { ok, text: `Well found! ${top} ${why}` };
+  }
+  // As in the verdict, a smaller loss is not pinned on the reply, which may be a plain trade.
+  const big = verdict.loss >= MISTAKE_LOSS;
+  const escape = escapeKind(fen, uci, lines[0], own, repeats);
+  const reason = escape ? `it ${ESCAPE_TEXT[escape]}` : big ? lossReason(fen, own)?.text : null;
+  if (reason) return { ok, text: `${tried} does not work: ${reason}.` };
+  const answer = big ? punishment(fen, own) : null;
+  if (answer) return { ok, text: `${tried} does not work. ${answer}` };
+  if (lines[0].mate > 0) return { ok, text: `${tried} is not it: there is a move that forces checkmate.` };
+  const pawns = Math.max(1, Math.round(verdict.loss / 100));
+  return { ok, text: `${tried} is not good enough: the engine rates it about ${pawns} ${pawns === 1 ? 'point' : 'points'} worse than the best move.` };
+}
+
+// After the first miss a question about the position; after the second the piece that should move.
+// The question comes from what the best move does, so it never points at something that is not there.
+export function retryHint(fen, best, misses) {
+  const chess = new Chess(fen);
+  const you = chess.turn();
+  let move;
+  try {
+    move = new Chess(fen).move(fromUci(best.move));
+  } catch {
+    return null;
+  }
+  if (misses >= 2) return { text: `Try a move with ${yours({ type: move.piece, square: move.from })}. It is marked on the board.`, mark: move.from };
+  if (chess.inCheck()) return { text: 'You are in check. Can you move the king, block the check, or take the checking piece? Which is best?' };
+  const tags = moveReasons(fen, best).map((p) => p.tag);
+  if (tags.includes('mate')) return { text: 'There is a way to force checkmate. Look at every check you can give.' };
+  if (tags.includes('capture')) {
+    const loose = hanging(chess, other(you)).find((t) => t.piece.square === capturedSquare(move));
+    return { text: loose ? `Look at ${theirs(loose.piece)}. Is it really safe?` : 'Look at every capture you can make. Which one wins something?' };
+  }
+  if (tags.includes('safe') || tags.includes('protects')) {
+    const threats = hanging(chess, you);
+    const threat = threats.find((t) => t.piece.square === move.from) ?? threats[0];
+    if (threat) return { text: `${capitalise(yours(threat.piece))} is in danger. How can you keep it?` };
+  }
+  if (tags.includes('check')) return { text: 'Is there a check that helps you?' };
+  if (tags.includes('threat')) return { text: 'Can you attack one of their pieces with a safe move?' };
+  if (tags.includes('castle') || tags.includes('develop')) return { text: 'Is your king safe, and which of your pieces is not in play yet?' };
+  return { text: 'Look for checks, captures and threats, for both sides. Which move does the most?' };
 }
 
 function warningProblem(fen, own, best, loss) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { OPENING_NOTES, openingAt, openingNote, openingOf, positionKey } from '../src/openings.js';
+import { OPENING_NOTES, bookPlies, openingAt, openingNote, openingOf, positionKey } from '../src/openings.js';
 
 function fens(moves) {
   const chess = new Chess();
@@ -36,6 +36,19 @@ describe('openingOf', () => {
     expect(openingOf(null, scotch)).toBeNull();
     expect(openingOf(TABLE, fens(['d4']))).toBeNull();
     expect(openingAt(TABLE, scotch[1])).toBeNull();
+  });
+});
+
+describe('bookPlies', () => {
+  it('ends at the last named position, past unnamed ones in between', () => {
+    expect(bookPlies(TABLE, scotch)).toBe(5);
+    expect(bookPlies(TABLE, fens(['e4', 'e5', 'Nf3', 'Nc6', 'd4', 'exd4', 'Nxd4']))).toBe(5);
+    expect(bookPlies(TABLE, fens(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']))).toBe(3);
+  });
+
+  it('is 0 when the first move is not in the table', () => {
+    expect(bookPlies(TABLE, fens(['d4', 'd5']))).toBe(0);
+    expect(bookPlies(TABLE, [])).toBe(0);
   });
 });
 

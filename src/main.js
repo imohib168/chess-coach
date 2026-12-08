@@ -7,14 +7,15 @@ import { nullMoveFen, whatIfReport } from './coach.js';
 import { BOT_OFFER_PLIES, DRAWN_PLIES, botOffersDraw, drawOfferReply, fiftyMoveNote, isDrawnPosition, makesThreefold, movesPlayed } from './draws.js';
 import { fromUci, gameOverText, legalUciMoves, lineMoves, lineText, movePairs, navigatePly, positionAt, reviewPly, takeBack, toUci } from './game.js';
 import { mistakeCandidates, optionDetails, tutorReport, verdictReport } from './reasoning.js';
-import { loadOpenings, openingAt, openingNote, openingOf, openingTable } from './openings.js';
+import { bookPlies, loadOpenings, openingAt, openingNote, openingOf, openingTable } from './openings.js';
 import { capturedPieces, materialBalance } from './material.js';
 import { playSound, soundFor, unlockAudio } from './sound.js';
 import { gamePgn, gameResult, parsePgn, playerNames, resultFor } from './pgn.js';
-import { LABELS, blunderWarning, reviewGame, topMistakes } from './review.js';
+import { LABELS, bestText, blunderWarning, gameLessons, judgeRetry, moveLabel, retryHint, reviewGame, topMistakes, walkStep } from './review.js';
 import { deleteGame, loadGames, readSetting, saveGame, updateGame, writeSetting } from './storage.js';
 import { evalDisplay } from './evalbar.js';
-import { gamePhase, progressStats, tallyText, verdictTally } from './stats.js';
+import { GRAPH, drawGraph, plyAt } from './evalgraph.js';
+import { gamePhase, phaseOf, phaseStats, phaseText, progressStats, tallyText, verdictTally } from './stats.js';
 import { reducedMotion } from './anim.js';
 import { OPERA_GAME, botPersona, gameFrames, startButtonText } from './start.js';
 
@@ -61,6 +62,8 @@ const OWN_MOVE_VIEW = { lines: [{ text: 'This was your move. Step forward to see
 const NAV_KEYS = { ArrowLeft: 'back', ArrowRight: 'forward', ArrowUp: 'first', Home: 'first', ArrowDown: 'last', End: 'last' };
 const TAB_PANELS = { coach: 'panel-coach', moves: 'panel-moves', review: 'report' };
 const VERDICT_ICONS = { Best: '\u2605', Good: '\u2713', Inaccuracy: '?!', Mistake: '?', Blunder: '??' };
+const BOOK_ICON = '\u2261';
+const RETRY_TRIES = 3;
 const RESULT_CHIPS = { Won: 'W', Lost: 'L', Draw: 'D', Unfinished: '-' };
 const TOAST_MS = 1400;
 const DEMO_MS = 1500;
@@ -133,6 +136,13 @@ let activeTab = 'coach';
 // A line from one of the coach's options played on the board; the game itself is not touched.
 let preview = null;
 let detailsOption = null;
+// The guided review steps through every move, or with mistakes set only through the player's key moments.
+let guide = null;
+// One of the player's mistakes tried again from the position before it; the game itself is not touched.
+let retry = null;
+let retryToken = 0;
+let coachArrows = { arrows: [], marks: [] };
+let reviewMarks = { arrows: [], marks: [] };
 // Answer sections the player folded, by heading; they reopen with the next question.
 const closedSections = new Set();
 let toastFen = null;
@@ -151,13 +161,17 @@ const verdictCache = new Map();
 const positionLines = new Map();
 
 const board = createBoard($('board'), {
-  getMoves: (square) => (canPlayerMove() ? chess.moves({ square, verbose: true }) : []),
+  getMoves: (square) => (retryOpen() ? new Chess(retry.fen).moves({ square, verbose: true }) : canPlayerMove() ? chess.moves({ square, verbose: true }) : []),
   onMove: playerMove,
   onSquareClick: whatIfClick,
 });
 
 function canPlayerMove() {
-  return viewPly === null && !whatIf && !preview && !botThinking && !loaded && !pending && !isOver() && chess.turn() === playerColor;
+  return viewPly === null && !whatIf && !preview && !retry && !botThinking && !loaded && !pending && !isOver() && chess.turn() === playerColor;
+}
+
+function retryOpen() {
+  return retry !== null && !preview && !retry.checking && !retry.result?.ok && retry.misses < RETRY_TRIES;
 }
 
 function isOver() {
@@ -180,6 +194,10 @@ function recentScores(history, ply, count) {
 }
 
 async function playerMove(move) {
+  if (retry) {
+    tryRetry(move);
+    return;
+  }
   if (!canPlayerMove()) return;
   const after = new Chess(chess.fen());
   let tried;
@@ -339,6 +357,9 @@ function resetGame(next, color, names = null) {
   viewPly = null;
   loaded = names ? { names } : null;
   preview = null;
+  guide = null;
+  retry = null;
+  retryToken++;
   gameRecord = null;
   ended = null;
   prompt = null;
@@ -367,7 +388,7 @@ function resetGame(next, color, names = null) {
 async function refreshCoach() {
   const token = ++coachToken;
   const cancelled = () => token !== coachToken;
-  if (coachJob !== null && !botThinking && verdictJob === null && reportJob === null && !pending) engine.stop();
+  if (coachJob !== null && !botThinking && verdictJob === null && reportJob === null && !pending && !retry?.checking) engine.stop();
   whatIf = null;
   revealed = false;
   closedSections.clear();
@@ -453,14 +474,7 @@ async function refreshVerdict() {
 
 // Shared by the live verdict and the game review; best and own are kept for the review.
 async function analyseMove(move, ply, cancelled) {
-  let lines = positionLines.get(move.before);
-  if (!lines) {
-    lines = await engine.analyse(move.before, { ...COACH_SEARCH, cancelled });
-    if (lines.length && !cancelled()) {
-      positionLines.set(move.before, lines);
-      noteEval(move.before, lines);
-    }
-  }
+  const lines = await linesAt(move.before, cancelled);
   if (!lines.length || cancelled()) return false;
   const uci = toUci(move);
   const own = lines.find((l) => l.move === uci) ?? (await engine.analyse(move.before, { ...MOVE_SEARCH, moves: [uci], cancelled }))[0];
@@ -468,6 +482,18 @@ async function analyseMove(move, ply, cancelled) {
   const repeats = makesThreefold(positionFens(chess.history({ verbose: true }), ply - 1), move.after);
   verdictCache.set(ply, { key: move.before + move.lan, verdict: verdictReport(move.before, uci, lines, own, repeats), best: lines[0], own });
   return true;
+}
+
+async function linesAt(fen, cancelled) {
+  let lines = positionLines.get(fen);
+  if (!lines) {
+    lines = await engine.analyse(fen, { ...COACH_SEARCH, cancelled });
+    if (lines.length && !cancelled()) {
+      positionLines.set(fen, lines);
+      noteEval(fen, lines);
+    }
+  }
+  return lines;
 }
 
 function verdictAt(ply, history) {
@@ -602,15 +628,32 @@ function renderPreview() {
   $('preview-text').textContent = `Preview of the engine's line with ${preview.san}, ${step}. Your game is paused.`;
 }
 
-function previewBoard() {
-  const last = preview.moves[preview.index - 1];
-  const shown = new Chess(last?.after ?? preview.fen);
+function boardView(fen, last) {
+  const shown = new Chess(fen);
   return {
     board: shown.board(),
     orientation,
     lastMove: last ? { from: last.from, to: last.to } : null,
     check: shown.inCheck() ? shown.findPiece({ type: 'k', color: shown.turn() })[0] : null,
   };
+}
+
+function previewBoard() {
+  const last = preview.moves[preview.index - 1];
+  return boardView(last?.after ?? preview.fen, last);
+}
+
+// The tried move stays on the board while it is checked and when it works; a miss goes back to the position.
+function retryBoard() {
+  const shown = retry.tried && (retry.checking || retry.result?.ok);
+  return boardView(shown ? retry.tried.after : retry.fen, shown ? retry.tried : null);
+}
+
+function drawArrows() {
+  if (demo) return;
+  if (preview) board.setArrows(previewArrows());
+  else if (retry || (guide && activeTab === 'review')) board.setArrows(reviewMarks.arrows, reviewMarks.marks);
+  else board.setArrows(coachArrows.arrows, coachArrows.marks);
 }
 
 // Each heading of the answer starts a section that can be folded; options become rows.
@@ -677,12 +720,13 @@ function renderCoach() {
   coachToggle.checked = coachOn;
   $('coach-off').hidden = coachOn;
   whatIfButton.hidden = !coachOn;
-  whatIfButton.disabled = viewPly !== null || loaded !== null || preview !== null;
+  whatIfButton.disabled = viewPly !== null || loaded !== null || preview !== null || retry !== null;
   whatIfButton.setAttribute('aria-pressed', String(whatIf !== null));
   coachBody.hidden = !coachOn;
   renderEval();
   if (!coachOn) {
-    if (!demo) board.setArrows(preview ? previewArrows() : []);
+    coachArrows = { arrows: [], marks: [] };
+    drawArrows();
     return;
   }
   const view = whatIf?.view ?? coachView;
@@ -724,7 +768,8 @@ function renderCoach() {
   }
   if (!whatIf) nodes.push(summaryCard());
   coachBody.replaceChildren(...nodes);
-  if (!demo) board.setArrows(preview ? previewArrows() : arrows, preview ? [] : (view?.marks ?? []));
+  coachArrows = { arrows, marks: view?.marks ?? [] };
+  drawArrows();
 }
 
 // White's score for the position after ply moves, from any search of it, or from the verdict's line
@@ -747,7 +792,8 @@ function renderEval() {
   if (evalBar.hidden) return;
   const history = chess.history({ verbose: true });
   const ply = viewPly ?? history.length;
-  const secret = viewPly === null && !loaded && !isOver() && Boolean(coachView?.question) && !revealed;
+  // During a retry the bar would give the answer away.
+  const secret = retry !== null || (viewPly === null && !loaded && !isOver() && Boolean(coachView?.question) && !revealed);
   const shown = secret ? null : evalDisplay(scoreAt(ply, history));
   evalBar.classList.toggle('flipped', orientation === 'b');
   evalBar.classList.toggle('secret', secret);
@@ -856,7 +902,9 @@ function update() {
     board.update(
       preview
         ? previewBoard()
-        : {
+        : retry
+          ? retryBoard()
+          : {
             board: shown.board(),
             orientation,
             lastMove: last ? { from: last.from, to: last.to } : null,
@@ -868,13 +916,13 @@ function update() {
   statusEl.replaceChildren(liveStatus(), ...note);
   statusEl.classList.toggle('over', isOver());
   statusEl.classList.toggle('reviewing', viewPly !== null);
-  takeBackButton.disabled = loaded !== null || ended !== null || preview !== null || !history.some((m) => m.color === playerColor);
+  takeBackButton.disabled = loaded !== null || ended !== null || preview !== null || retry !== null || !history.some((m) => m.color === playerColor);
   offerButton.disabled = drawAsking || !canPlayerMove();
   resignButton.disabled = loaded !== null || isOver() || preview !== null;
   renderPrompt();
   reviewButton.disabled = !history.length;
-  $('nav-first').disabled = $('nav-back').disabled = preview ? preview.index === 0 : ply === 0;
-  $('nav-forward').disabled = $('nav-last').disabled = preview ? preview.index === preview.moves.length : viewPly === null;
+  $('nav-first').disabled = $('nav-back').disabled = preview ? preview.index === 0 : retry !== null || ply === 0;
+  $('nav-forward').disabled = $('nav-last').disabled = preview ? preview.index === preview.moves.length : retry !== null || viewPly === null;
   renderPreview();
   renderMoves(ply, history.length);
   const captured = capturedPieces(pending ? [...history, pending.move] : history.slice(0, ply));
@@ -1031,6 +1079,9 @@ function leaveGame() {
   cancelBot();
   cancelPending();
   preview = null;
+  guide = null;
+  retry = null;
+  retryToken++;
   coachToken++;
   verdictToken++;
   reportToken++;
@@ -1039,7 +1090,7 @@ function leaveGame() {
   showStart();
 }
 
-function currentReport() {
+function reportEntries() {
   const entries = [];
   const history = chess.history({ verbose: true });
   history.forEach((move, i) => {
@@ -1057,9 +1108,14 @@ function currentReport() {
       best: fresh ? cached.best : null,
       own: fresh ? cached.own : null,
       repeats: makesThreefold(positionFens(history, i), move.after),
+      phase: phaseOf(move.before),
     });
   });
-  return reviewGame(entries);
+  return entries;
+}
+
+function currentReport() {
+  return reviewGame(reportEntries());
 }
 
 function openReport() {
@@ -1070,21 +1126,30 @@ function openReport() {
 }
 
 // Fills in the verdicts the live game did not compute, one move at a time through the engine queue.
+// The player's moves come first, so the accuracy is ready and saved before the opponent's moves are done.
 async function analyseGame() {
   const token = ++reportToken;
   const cancelled = () => token !== reportToken;
   const history = chess.history({ verbose: true });
-  const plies = history.flatMap((m, i) => (m.color === playerColor ? [i + 1] : []));
+  const mine = history.flatMap((m, i) => (m.color === playerColor ? [i + 1] : []));
+  // Their moves wait until the game is over, so the review never slows down the bot in a live game.
+  const theirs = loaded || isOver() ? history.flatMap((m, i) => (m.color !== playerColor ? [i + 1] : [])) : [];
+  const plies = [...mine, ...theirs];
   try {
     await engine.ready;
     for (const [i, ply] of plies.entries()) {
       if (cancelled()) return;
-      if (verdictAt(ply, history)) continue;
+      if (i === mine.length) saveAnalysis();
+      const move = history[ply - 1];
+      // Their step names the player's best answer; the search for the player's next move has usually found it already.
+      const reply = move.color !== playerColor && !positionLines.has(move.after) && !new Chess(move.after).isGameOver();
+      if (verdictAt(ply, history) && !reply) continue;
       reportProgress = `Analysing move ${i + 1} of ${plies.length}...`;
       renderReport();
       reportJob = token;
       try {
-        await analyseMove(history[ply - 1], ply, cancelled);
+        if (!verdictAt(ply, history)) await analyseMove(move, ply, cancelled);
+        if (reply && !cancelled()) await linesAt(move.after, cancelled);
       } catch {
         // A search that crashed the engine leaves this move without a verdict; the rest are still analysed.
       } finally {
@@ -1100,14 +1165,17 @@ async function analyseGame() {
   }
   if (cancelled()) return;
   reportProgress = null;
-  // Only a game saved without accuracy (left, imported or closed before its review finished) gets the results.
-  if (gameRecord && gameRecord.accuracy == null && (loaded || isOver())) {
-    const report = currentReport();
-    const analysis = { counts: report.counts, accuracy: report.accuracy, categories: report.moments.map((m) => m.category) };
-    gameRecord = { ...gameRecord, ...analysis };
-    updateGame(gameRecord.id, analysis);
-  }
+  saveAnalysis();
   update();
+}
+
+// Only a game saved without accuracy (left, imported or closed before its review finished) gets the results.
+function saveAnalysis() {
+  if (!gameRecord || gameRecord.accuracy != null || !(loaded || isOver())) return;
+  const report = currentReport();
+  const analysis = { counts: report.counts, accuracy: report.accuracy, categories: report.moments.map((m) => m.category) };
+  gameRecord = { ...gameRecord, ...analysis };
+  updateGame(gameRecord.id, analysis);
 }
 
 function renderReport() {
@@ -1116,12 +1184,26 @@ function renderReport() {
     if (activeTab === 'review') selectTab('coach');
     return;
   }
-  const report = currentReport();
+  const entries = reportEntries();
+  const report = reviewGame(entries);
+  const history = chess.history({ verbose: true });
   const nodes = [];
+  reviewMarks = { arrows: [], marks: [] };
   if (reportProgress) nodes.push(paragraph({ text: reportProgress, kind: 'note' }));
-  nodes.push(paragraph({ text: report.accuracy === null ? 'Accuracy: not known yet' : `Accuracy: ${report.accuracy}%`, kind: 'accuracy' }));
-  const opening = openingOf(openingTable(), chess.history({ verbose: true }).map((m) => m.after));
-  if (opening) nodes.push(paragraph({ text: `Opening: ${opening.name}`, kind: 'report-opening' }));
+  if (retry) nodes.push(retryCard(history));
+  else if (guide) nodes.push(guideCard(report, history));
+  else nodes.push(reviewSummary(report, entries, history));
+  nodes.push(evalGraph(report, history));
+  if (!guide && !retry) nodes.push(...keyMoments(report));
+  // The panel is rebuilt on every update, so keyboard focus moves to the rebuilt control with the same key.
+  const focused = reportBody.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+  reportBody.replaceChildren(...nodes);
+  if (focused) focusReport(focused);
+  drawArrows();
+}
+
+function keyMoments(report) {
+  const nodes = [];
   const counts = element('div', 'report-counts');
   for (const label of LABELS) {
     const count = element('span', `count verdict-mark ${label.toLowerCase()}`, `${label} `);
@@ -1150,7 +1232,271 @@ function renderReport() {
     list.append(item);
   }
   if (report.moments.length) nodes.push(list);
-  reportBody.replaceChildren(...nodes);
+  return nodes;
+}
+
+function focusReport(key) {
+  reportBody.querySelector(`[data-focus="${key}"]`)?.focus();
+}
+
+function actionButton(text, key, onClick, className = '') {
+  const button = element('button', className, text);
+  button.type = 'button';
+  button.dataset.focus = key;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function bookText(history) {
+  const table = openingTable();
+  if (!table || !history.length) return null;
+  const end = bookPlies(table, history.map((m) => m.after));
+  const left = history[end];
+  if (!left) return 'Every move of this game was a known opening move.';
+  const who = left.color === playerColor ? 'You were' : 'They were';
+  const known = end ? `Known opening moves until ${moveLabel(history[end - 1])}. ` : '';
+  return `${known}${who} the first to leave them, with ${moveLabel(left)}.`;
+}
+
+function reviewSummary(report, entries, history) {
+  const box = card('review-summary', 'Summary');
+  box.append(paragraph({ text: report.accuracy === null ? 'Accuracy: not known yet' : `Accuracy: ${report.accuracy}%`, kind: 'accuracy' }));
+  const opening = openingOf(openingTable(), history.map((m) => m.after));
+  if (opening) box.append(paragraph({ text: `Opening: ${opening.name}`, kind: 'report-opening' }));
+  const book = bookText(history);
+  if (book) box.append(paragraph({ text: book, kind: '' }));
+  const phases = phaseStats(entries);
+  if (phases.length) {
+    const list = element('ul', 'phase-list');
+    for (const stat of phases) list.append(element('li', '', phaseText(stat)));
+    box.append(element('h4', 'summary-heading', 'How each phase went'), list);
+  }
+  box.append(element('h4', 'summary-heading', 'Main lessons'));
+  const lessons = gameLessons(report.moments);
+  if (!lessons.length) {
+    box.append(paragraph({ text: reportProgress || report.analysed < report.total ? 'None found so far.' : 'No mistakes to learn from in this game. Well played.', kind: 'note' }));
+  }
+  const list = element('ol', 'game-lessons');
+  for (const { category, moves, lesson } of lessons) {
+    const item = element('li', '');
+    item.append(element('strong', '', category), element('span', 'lesson-moves', ` (${moves.join(', ')})`), element('span', 'lesson', lesson));
+    list.append(item);
+  }
+  if (lessons.length) box.append(list);
+  const actions = element('div', 'review-actions');
+  actions.append(actionButton('Start guided review', 'guide-start', () => startGuide(false), 'primary'));
+  if (report.moments.length) actions.append(actionButton('Practise your mistakes', 'guide-practise', () => startGuide(true)));
+  box.append(actions);
+  return box;
+}
+
+function evalGraph(report, history) {
+  const total = history.length;
+  const current = viewPly ?? total;
+  const sign = playerColor === 'w' ? 1 : -1;
+  const white = Array.from({ length: total + 1 }, (_, ply) => scoreAt(ply, history));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'graph-svg');
+  drawGraph(
+    svg,
+    white.map((score) => (score == null ? null : sign * score)),
+    report.moments.map((m) => ({ ply: m.ply, tone: m.label.toLowerCase() })),
+    current,
+  );
+  svg.dataset.focus = 'graph';
+  svg.setAttribute('tabindex', '0');
+  svg.setAttribute('role', 'slider');
+  svg.setAttribute('aria-label', 'Evaluation graph. Above the middle line you are better, below it they are. Click or use the arrow keys to move through the game.');
+  svg.setAttribute('aria-valuemin', '0');
+  svg.setAttribute('aria-valuemax', String(total));
+  svg.setAttribute('aria-valuenow', String(current));
+  const shown = current ? `After ${moveLabel(history[current - 1])}` : 'Start position';
+  svg.setAttribute('aria-valuetext', `${shown}: ${evalDisplay(white[current])?.text ?? 'not analysed yet.'}`);
+  svg.addEventListener('click', (e) => {
+    const rect = svg.getBoundingClientRect();
+    goTo(reviewPly(plyAt(((e.clientX - rect.left) / rect.width) * GRAPH.width, total), total));
+  });
+  const figure = element('figure', 'graph');
+  figure.append(svg, element('figcaption', 'graph-caption', 'Above the line: you are better. Below it: they are. Dots mark your mistakes.'));
+  return figure;
+}
+
+function stepAt(ply, history, report) {
+  const move = history[ply - 1];
+  const cached = verdictCache.get(ply);
+  const table = openingTable();
+  return walkStep({
+    move,
+    mine: move.color === playerColor,
+    book: table ? ply <= bookPlies(table, history.map((m) => m.after)) : false,
+    analysis: cached?.key === move.before + move.lan ? cached : null,
+    moment: report.moments.find((m) => m.ply === ply) ?? null,
+    reply: positionLines.get(move.after)?.[0] ?? null,
+    next: history[ply] ? toUci(history[ply]) : null,
+  });
+}
+
+function stepCard(step, ply, mine) {
+  const box = card(`verdict-card step-card ${step.tone ?? 'pending'}`);
+  const badge = element('div', 'verdict-badge');
+  if (step.label) {
+    const icon = element('span', 'verdict-icon', step.tone === 'book' ? BOOK_ICON : VERDICT_ICONS[LABELS.find((l) => l.toLowerCase() === step.tone)]);
+    icon.setAttribute('aria-hidden', 'true');
+    badge.append(icon, element('strong', 'verdict-label', step.label));
+  }
+  badge.append(element('span', 'verdict-move', step.title));
+  box.append(badge);
+  if (!step.label) {
+    let text = 'This move is not analysed yet. It fills in when the analysis reaches it.';
+    if (!mine && !(loaded || isOver())) text = 'Their moves are analysed once the game is over.';
+    else if (engineState === 'failed') text = 'This move could not be analysed.';
+    box.append(paragraph({ text, kind: 'note' }));
+  }
+  for (const text of step.lines) box.append(element('p', 'verdict-reason', text));
+  const actions = element('div', 'review-actions');
+  if (step.better) {
+    const { fen, san, line } = step.better;
+    actions.append(actionButton('Show on board', 'step-show', () => startPreview({ fen, san, line })));
+  }
+  if (step.retry) actions.append(actionButton('Find a better move', 'step-retry', () => startRetry(ply), 'primary'));
+  if (actions.children.length) box.append(actions);
+  return box;
+}
+
+function guideStops(report, total) {
+  return guide.mistakes ? report.moments.map((m) => m.ply) : Array.from({ length: total + 1 }, (_, ply) => ply);
+}
+
+function guideCard(report, history) {
+  const total = history.length;
+  const ply = viewPly ?? total;
+  const stops = guideStops(report, total);
+  const index = stops.indexOf(ply);
+  const box = element('section', 'guide');
+  const head = element('div', 'guide-head');
+  const where = guide.mistakes && index >= 0 ? `Mistake ${index + 1} of ${stops.length}` : `Move ${ply} of ${total}`;
+  head.append(element('h3', 'card-title', guide.mistakes ? 'Practise your mistakes' : 'Guided review'), element('span', 'guide-where', where));
+  box.append(head);
+  const move = history[ply - 1];
+  if (move) {
+    const step = stepAt(ply, history, report);
+    box.append(stepCard(step, ply, move.color === playerColor));
+    const uci = step.better?.line.move;
+    if (uci) reviewMarks.arrows = [{ from: uci.slice(0, 2), to: uci.slice(2, 4), color: 'green' }];
+  } else {
+    box.append(paragraph({ text: 'The starting position. Press Next to see the first move.', kind: 'note' }));
+  }
+  const nav = element('div', 'guide-nav');
+  const back = actionButton('Back', 'guide-back', () => guideStep(-1));
+  const next = actionButton('Next', 'guide-next', () => guideStep(1), 'primary');
+  back.disabled = !stops.some((p) => p < ply);
+  next.disabled = !stops.some((p) => p > ply);
+  nav.append(back, next, actionButton('End guided review', 'guide-end', stopGuide, 'chip'));
+  box.append(nav);
+  return box;
+}
+
+function startGuide(mistakes) {
+  const total = chess.history().length;
+  const first = mistakes ? currentReport().moments[0]?.ply : 1;
+  if (first == null || preview || retry) return;
+  guide = { mistakes };
+  goTo(reviewPly(first, total));
+  renderReport();
+  focusReport('guide-next');
+}
+
+function stopGuide() {
+  guide = null;
+  renderReport();
+  focusReport('guide-start');
+}
+
+function guideStep(direction) {
+  const total = chess.history().length;
+  const ply = viewPly ?? total;
+  const stops = guideStops(currentReport(), total);
+  const target = direction > 0 ? stops.find((p) => p > ply) : stops.findLast((p) => p < ply);
+  if (target != null) goTo(reviewPly(target, total));
+}
+
+function startRetry(ply) {
+  const move = chess.history({ verbose: true })[ply - 1];
+  if (!move || preview || pending) return;
+  retryToken++;
+  whatIf = null;
+  retry = { ply, fen: move.before, misses: 0, tried: null, lines: null, own: null, result: null, checking: false };
+  update();
+  renderCoach();
+  focusReport('retry-back');
+}
+
+function stopRetry() {
+  if (!retry) return;
+  retryToken++;
+  retry = null;
+  update();
+  renderCoach();
+  focusReport('step-retry');
+}
+
+// Judged like a verdict, against the real position's lines, which nothing here writes back to the caches.
+async function tryRetry(move) {
+  if (!retryOpen()) return;
+  let tried;
+  try {
+    tried = new Chess(retry.fen).move(move);
+  } catch {
+    update();
+    return;
+  }
+  const token = ++retryToken;
+  const cancelled = () => token !== retryToken;
+  const { fen, ply } = retry;
+  const uci = toUci(tried);
+  retry = { ...retry, tried, result: null, checking: true };
+  update();
+  try {
+    const lines = positionLines.get(fen) ?? (await engine.analyse(fen, { ...COACH_SEARCH, cancelled }));
+    const own = lines.find((l) => l.move === uci) ?? (lines.length && !cancelled() ? (await engine.analyse(fen, { ...MOVE_SEARCH, moves: [uci], cancelled }))[0] : null);
+    if (cancelled()) return;
+    if (!lines.length || !own) throw new Error('No engine line for the move');
+    const repeats = makesThreefold(positionFens(chess.history({ verbose: true }), ply - 1), tried.after);
+    const result = judgeRetry(fen, uci, lines, own, repeats);
+    retry = { ...retry, lines, own, result, checking: false, misses: retry.misses + (result.ok ? 0 : 1) };
+  } catch {
+    if (cancelled()) return;
+    retry = { ...retry, tried: null, checking: false, result: { ok: false, text: 'The engine could not check this move. Try again.' } };
+  }
+  update();
+}
+
+function retryCard(history) {
+  const move = history[retry.ply - 1];
+  const box = card('retry-card', 'Find a better move');
+  const side = playerColor === 'w' ? 'White' : 'Black';
+  box.append(element('p', '', `You played ${moveLabel(move)} here. Find a better move for ${side} on the board.`));
+  const best = retry.lines?.[0];
+  const solved = retry.result?.ok;
+  const revealed = !solved && best && retry.misses >= RETRY_TRIES;
+  if (retry.checking) box.append(paragraph({ text: 'Checking your move...', kind: 'note' }));
+  if (retry.result) box.append(element('p', solved ? 'retry-ok' : 'retry-miss', retry.result.text));
+  if (revealed) {
+    box.append(element('p', 'retry-answer', bestText(retry.fen, best, 'was the best move')));
+    reviewMarks.arrows = [{ from: best.move.slice(0, 2), to: best.move.slice(2, 4), color: 'green' }];
+  } else if (!solved && !retry.checking) {
+    const hint = best && retry.misses ? retryHint(retry.fen, best, retry.misses) : null;
+    if (hint) box.append(element('p', 'retry-hint', `Hint: ${hint.text}`));
+    if (hint?.mark) reviewMarks.marks = [{ square: hint.mark, color: 'blue' }];
+    box.append(paragraph({ text: `Try ${retry.misses + 1} of ${RETRY_TRIES}.`, kind: 'note' }));
+  }
+  if (retry.tried && retry.result && !solved) reviewMarks.arrows.push({ from: retry.tried.from, to: retry.tried.to, color: 'orange' });
+  const actions = element('div', 'review-actions');
+  const shown = solved ? { line: retry.own, san: retry.tried.san } : revealed ? { line: best, san: lineMoves(retry.fen, [best.move], 1)[0]?.san ?? best.move } : null;
+  if (shown) actions.append(actionButton('Show on board', 'retry-show', () => startPreview({ fen: retry.fen, ...shown })));
+  actions.append(actionButton('Back to review', 'retry-back', stopRetry, solved || revealed ? 'primary' : ''));
+  box.append(actions);
+  return box;
 }
 
 function loadGame(parsed, color, record) {
@@ -1244,6 +1590,7 @@ function selectTab(name) {
     if (viewPly !== null && current) current.scrollIntoView({ block: 'nearest' });
     else movesEl.scrollTop = movesEl.scrollHeight;
   }
+  drawArrows();
 }
 
 function setMenu(open) {
@@ -1346,7 +1693,7 @@ function openGames() {
 }
 
 function goTo(ply) {
-  if (pending || preview) return;
+  if (pending || preview || retry) return;
   const history = chess.history({ verbose: true });
   const from = viewPly ?? history.length;
   const to = ply ?? history.length;
@@ -1472,7 +1819,10 @@ $('report-close').addEventListener('click', () => {
   reportOpen = false;
   reportToken++;
   reportProgress = null;
-  renderReport();
+  guide = null;
+  retry = null;
+  retryToken++;
+  update();
 });
 $('import').addEventListener('click', openImport);
 $('import-cancel').addEventListener('click', () => importDialog.close());

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { CATEGORY_LESSONS } from '../src/review.js';
-import { gamePhase, progressStats, tallyText, verdictTally } from '../src/stats.js';
+import { gamePhase, phaseOf, phaseStats, phaseText, progressStats, tallyText, verdictTally } from '../src/stats.js';
 
 const phase = (fen) => {
   const chess = new Chess(fen);
@@ -65,5 +65,44 @@ describe('progressStats', () => {
       analysed: 4,
       common: { category: 'Left a piece hanging', count: 3, lesson: CATEGORY_LESSONS['Left a piece hanging'] },
     });
+  });
+});
+
+describe('phaseOf', () => {
+  it('names the phase of the position a move was played from, as gamePhase does', () => {
+    expect(phaseOf(new Chess().fen())).toBe('Opening');
+    expect(phaseOf('r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 11')).toBe('Middlegame');
+    expect(phaseOf('8/5k2/8/8/8/8/4K3/R7 w - - 0 40')).toBe('Endgame');
+  });
+});
+
+describe('phaseStats', () => {
+  const v = (label, loss) => ({ label, loss });
+
+  it('averages the move scores and counts mistakes and blunders per phase', () => {
+    const stats = phaseStats([
+      { phase: 'Opening', verdict: v('Best', 0) },
+      { phase: 'Opening', verdict: v('Mistake', 150) },
+      { phase: 'Middlegame', verdict: v('Blunder', 400) },
+      { phase: 'Middlegame', verdict: v('Blunder', 300) },
+      { phase: 'Middlegame', verdict: null },
+    ]);
+    expect(stats).toEqual([
+      { phase: 'Opening', moves: 2, analysed: 2, accuracy: 75, mistakes: 1, blunders: 0 },
+      { phase: 'Middlegame', moves: 3, analysed: 2, accuracy: 0, mistakes: 0, blunders: 2 },
+    ]);
+  });
+
+  it('leaves out a phase without moves and has no accuracy before analysis', () => {
+    expect(phaseStats([{ phase: 'Endgame', verdict: null }])).toEqual([{ phase: 'Endgame', moves: 1, analysed: 0, accuracy: null, mistakes: 0, blunders: 0 }]);
+    expect(phaseStats([])).toEqual([]);
+  });
+});
+
+describe('phaseText', () => {
+  it('says the accuracy and the mistakes in words', () => {
+    expect(phaseText({ phase: 'Opening', accuracy: 92, mistakes: 0, blunders: 0 })).toBe('Opening: 92% accuracy, no mistakes.');
+    expect(phaseText({ phase: 'Middlegame', accuracy: 40, mistakes: 1, blunders: 2 })).toBe('Middlegame: 40% accuracy, 1 mistake and 2 blunders.');
+    expect(phaseText({ phase: 'Endgame', accuracy: null, mistakes: 0, blunders: 0 })).toBe('Endgame: not analysed yet.');
   });
 });

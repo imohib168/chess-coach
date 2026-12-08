@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { CATEGORY_LESSONS, blunderWarning, mistakeCategory, moveScore, reviewGame, topMistakes } from '../src/review.js';
+import { CATEGORY_LESSONS, blunderWarning, gameLessons, judgeRetry, mistakeCategory, moveScore, retryHint, reviewGame, topMistakes, walkStep } from '../src/review.js';
 import { LESSONS } from '../src/reasoning.js';
 
 const line = (pv, scoreCp, mate = null) => ({ move: pv.split(' ')[0], scoreCp, mate, pv: pv.split(' ') });
@@ -174,5 +174,113 @@ describe('blunderWarning', () => {
 
   it('does not count a mate the player was already facing', () => {
     expect(blunderWarning(QH5_FEN, 'g8f6', [line('g7g6 h5f3', null, -3)], line('g8f6 h5f7', null, -1))).toBeNull();
+  });
+});
+
+describe('gameLessons', () => {
+  it('ranks this game\'s categories by count, an earlier one first on a tie, with the moves', () => {
+    const moments = [
+      { move: '5. Nc3', category: 'Walked into a fork' },
+      { move: '9. Qd2', category: 'Left a piece hanging' },
+      { move: '12. Bxc7', category: 'Bad trade' },
+      { move: '15... Kf8', category: 'Left a piece hanging' },
+      { move: '18. Re1', category: 'Other' },
+    ];
+    expect(gameLessons(moments)).toEqual([
+      { category: 'Left a piece hanging', moves: ['9. Qd2', '15... Kf8'], lesson: LESSONS.hanging },
+      { category: 'Walked into a fork', moves: ['5. Nc3'], lesson: LESSONS.fork },
+      { category: 'Bad trade', moves: ['12. Bxc7'], lesson: LESSONS.defended },
+    ]);
+    expect(gameLessons([])).toEqual([]);
+  });
+});
+
+// 1. e4 e5 2. Nf3 Qh4?? leaves the queen to the knight.
+const QUEEN_FEN = fenAfter(['e4', 'e5', 'Nf3', 'Qh4']);
+const QUEEN_LINES = [line('f3h4 g8f6 h4f3', 880), line('f1e2 h4e4 b1c3', 840)];
+
+describe('judgeRetry', () => {
+  it('accepts the best move and says why it works', () => {
+    expect(judgeRetry(QUEEN_FEN, 'f3h4', QUEEN_LINES, QUEEN_LINES[0])).toEqual({ ok: true, text: 'Well found! Nxh4 is the best move. It wins their queen on h4.' });
+  });
+
+  it('accepts a move within the good margin and names the top choice', () => {
+    const result = judgeRetry(QUEEN_FEN, 'f1e2', QUEEN_LINES, QUEEN_LINES[1]);
+    expect(result.ok).toBe(true);
+    expect(result.text).toContain("Be2 is a good move. The engine's top choice was Nxh4.");
+  });
+
+  it('explains a miss from the engine line without naming the answer', () => {
+    const result = judgeRetry(QUEEN_FEN, 'd2d4', QUEEN_LINES, line('d2d4 h4e4 f1e2', -150));
+    expect(result).toEqual({ ok: false, text: 'd4 does not work: their queen takes your pawn on e4 with check, and you lose 1 point.' });
+    expect(result.text).not.toContain('Nxh4');
+  });
+
+  it('falls back to the size of the loss when the line shows nothing concrete', () => {
+    const result = judgeRetry(QUEEN_FEN, 'a2a3', QUEEN_LINES, line('a2a3 b8c6 b1c3', 200));
+    expect(result).toEqual({ ok: false, text: 'a3 is not good enough: the engine rates it about 7 points worse than the best move.' });
+  });
+
+  it('does not blame a plain trade for a small loss', () => {
+    const result = judgeRetry(QUEEN_FEN, 'b1c3', QUEEN_LINES, line('b1c3 h4f2 e1f2', 780));
+    expect(result).toEqual({ ok: false, text: 'Nc3 is not good enough: the engine rates it about 1 point worse than the best move.' });
+  });
+});
+
+describe('retryHint', () => {
+  it('first asks about the loose piece the best move wins', () => {
+    expect(retryHint(QUEEN_FEN, QUEEN_LINES[0], 1)).toEqual({ text: 'Look at their queen on h4. Is it really safe?' });
+  });
+
+  it('then marks the piece that should move', () => {
+    expect(retryHint(QUEEN_FEN, QUEEN_LINES[0], 2)).toEqual({ text: 'Try a move with your knight on f3. It is marked on the board.', mark: 'f3' });
+  });
+
+  it('asks about checkmate when the best move forces it', () => {
+    expect(retryHint(fenAfter(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6']), line('h5f7', null, 1), 1).text).toBe('There is a way to force checkmate. Look at every check you can give.');
+  });
+});
+
+describe('walkStep', () => {
+  const chess = new Chess();
+  const moves = ['e4', 'e5', 'Nf3', 'Qh4'].map((san) => chess.move(san));
+
+  it('marks a move still in the opening table as Book', () => {
+    const step = walkStep({ move: moves[0], mine: true, book: true, analysis: null });
+    expect(step).toMatchObject({ label: 'Book', tone: 'book', title: 'Your move 1. e4', lines: ['It is a known opening move.'], better: null });
+  });
+
+  it('says what a move not analysed yet did, without a label', () => {
+    const step = walkStep({ move: moves[3], mine: false, book: false, analysis: null });
+    expect(step.label).toBeNull();
+    expect(step.lines[0]).toBe('They moved their queen from d8 to h4 (Qh4).');
+  });
+
+  it('turns their blunder into the answer the player had, from the engine line', () => {
+    const step = walkStep({
+      move: moves[3],
+      mine: false,
+      book: false,
+      analysis: { verdict: { label: 'Blunder', loss: 900 }, best: line('b8c6 f1b5', -30), own: line('d8h4 f3h4', -930) },
+      reply: QUEEN_LINES[0],
+      next: 'b1c3',
+    });
+    expect(step.title).toBe('Their move 2... Qh4');
+    expect(step.lines.slice(-2)).toEqual(['Their blunder: it gave away about 9 points.', 'Nxh4 was your best answer: it wins their queen on h4.']);
+    expect(step.better).toEqual({ fen: QUEEN_FEN, san: 'Nxh4', line: QUEEN_LINES[0] });
+  });
+
+  it('explains the player\'s key moment with the better move and offers a retry', () => {
+    const fen = fenAfter(['e4', 'e5', 'Nf3']);
+    const step = walkStep({
+      move: moves[3],
+      mine: true,
+      book: false,
+      analysis: { verdict: { label: 'Blunder', loss: 900, text: 'Your move Qh4: Blunder.' }, best: line('b8c6 f1b5', -30), own: line('d8h4 f3h4', -930) },
+      moment: { ply: 4, label: 'Blunder', missed: false, category: 'Left a piece hanging', reason: 'Their knight takes your queen on h4, and you lose 9 points.' },
+    });
+    expect(step).toMatchObject({ label: 'Blunder', tone: 'blunder', retry: true });
+    expect(step.lines).toEqual(['Their knight takes your queen on h4, and you lose 9 points.', 'Nc6 was best: it protects your pawn on e5 and develops your knight.']);
+    expect(step.better.fen).toBe(fen);
   });
 });

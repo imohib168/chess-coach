@@ -1641,6 +1641,156 @@ button.close-x {
   color: var(--muted);
 }
 
+.review-summary,
+.guide,
+.retry-card {
+  margin-bottom: 12px;
+}
+
+.summary-heading {
+  margin: 12px 0 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.phase-list,
+.game-lessons {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.game-lessons li {
+  margin-bottom: 6px;
+}
+
+.lesson-moves {
+  color: var(--muted);
+}
+
+.game-lessons .lesson {
+  display: block;
+  color: var(--muted);
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.graph {
+  margin: 0 0 12px;
+}
+
+.graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-deep);
+  cursor: pointer;
+}
+
+.graph-better {
+  fill: rgba(255, 255, 255, 0.04);
+}
+
+.graph-mid {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.graph-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.graph-current {
+  stroke: var(--arrow-blue-ink);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 2;
+}
+
+.graph-dot {
+  stroke: var(--bg-deep);
+  stroke-width: 1;
+}
+
+.graph-dot.mistake {
+  fill: var(--mistake-ink);
+}
+
+.graph-dot.blunder {
+  fill: var(--blunder-ink);
+}
+
+.graph-caption {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--faint);
+}
+
+.guide-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-where {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.guide-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.guide-nav .chip {
+  margin-left: auto;
+}
+
+.verdict-card.book {
+  --tone: var(--arrow-blue-ink);
+}
+
+.verdict-card.pending {
+  --tone: var(--line-strong);
+}
+
+.report-body .verdict-reason {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+
+.retry-ok {
+  color: var(--good-ink);
+}
+
+.retry-miss {
+  color: var(--mistake-ink);
+}
+
+.retry-hint,
+.retry-answer {
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+}
+
 .start {
   position: fixed;
   inset: 0;

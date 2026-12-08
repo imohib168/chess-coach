@@ -70,6 +70,15 @@ export function openingOf(table, fens) {
   return null;
 }
 
+// fens are the positions after each ply. The last one in the table ends the book moves: the table
+// holds only named positions, so a known line can pass through unnamed ones before it.
+export function bookPlies(table, fens) {
+  for (let i = fens.length - 1; i >= 0; i--) {
+    if (openingAt(table, fens[i])) return i + 1;
+  }
+  return 0;
+}
+
 // The longest key the name starts with wins, so "Italian Game: Evans Gambit, Mayet Defense" gets the Evans Gambit note.
 export function openingNote(name) {
   const text = String(name ?? '');

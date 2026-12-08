@@ -214,7 +214,7 @@ export function moveReasons(fen, line) {
   return parts.slice(0, 2);
 }
 
-function sentence(parts, { also = false } = {}) {
+export function sentence(parts, { also = false } = {}) {
   return parts.map((p, i) => (p.tag === 'threat' && (i > 0 || also) ? `also ${p.text}` : p.text)).join(' and ');
 }
 
