@@ -1,6 +1,6 @@
 # Chess Coach
 
-A small local chess trainer. Play against a bot whose strength goes from about 400 up to full engine strength. Everything runs in your browser; nothing is sent anywhere.
+A small chess trainer. Play against a bot whose strength goes from about 400 up to full engine strength. The games, the engine and the coach all run in your browser; your games are never sent anywhere (see Privacy).
 
 ## Run it
 
@@ -14,6 +14,18 @@ npm run dev
 Then open the address Vite prints (usually http://localhost:5173).
 
 `npm install` also copies the Stockfish engine files into `public/stockfish/`. If that folder is ever missing, run `npm run copy-engine`.
+
+## Home
+
+A slim header stays at the top of every screen: the logo and the Play tab return to Home (leaving a game keeps it, see below), the My games tab opens your saved games, and the speech bubble on the right opens Send feedback.
+
+The app opens on Home. The top card shows your unfinished game, if there is one: its position on a small board, the bot, your colour, the move number, the opening and Resume. Otherwise it replays the Opera Game (Morphy, Paris 1858) on a small board; with reduced motion it shows the final position, still. Below it, the New game card has Play as (White, Random or Black) and one of six bots (Pip ~400, Bram ~600, Juno ~800, Odile ~1000, Kestrel ~1200 and The Engine at full strength); the Start button names the choice. On the right, Your progress shows the games played, the wins, the average accuracy and the last five results, with buttons for My games, Import PGN and How the coach works. A first-time player sees the three steps of How the coach works there instead. The footer has About (credits and licences), Report a bug and a GitHub link. The Play tab, and the browser's Back button during a game, return to Home.
+
+## Resuming a game
+
+A game against the bot that is not over, and in which you have made at least one move, is your unfinished game. There is only ever one. Going Home, reloading or closing the tab keeps it, and Home shows it in the Continue your game card with Resume. Resume restores the board, the moves, your colour and the bot, and the bot moves first if it was its turn; the game keeps saving into the same record. Starting a new game while one is unfinished asks whether to resume it or resign it; a resigned game is saved as a loss and can be reviewed like any other. Importing a PGN or opening a saved game leaves the unfinished game as it is.
+
+Games saved by older versions may include several unfinished games. Only the newest game against the bot can be resumed, and only while it is unfinished; older unfinished games stay in My games as Unfinished. A record without the bot's level gets it from its saved label (for example `~400` or `Full strength`). The rules live in `src/records.js`.
 
 ## Reviewing moves
 
@@ -47,13 +59,31 @@ Start guided review steps through every move of both sides with Back and Next (o
 
 Accuracy is the average of a score per move: `100 * max(0, 1 - loss / 300)`, where loss is how many centipawns (hundredths of a pawn) your move is worse than the engine's best. The best move scores 100, a 150 cp loss scores 50 and a blunder (300 cp or more) scores 0.
 
-Import PGN (on the start screen or in the More menu) loads a game from PGN text for review only (it is not playable; New game returns to the start screen). Pick which side you played; the player names come from the White and Black tags.
+Import PGN (on Home or in the More menu) loads a game from PGN text for review only (it is not playable; press Play to start a game). Pick which side you played; the player names come from the White and Black tags.
 
-Finished, left (unfinished) and imported games are saved in your browser's local storage (the newest 200). A game you leave is saved once you have made a move. My games lists them; click one to review it again or delete it. A game whose review did not finish shows Not analysed; opening it runs the review and saves its accuracy. Each Mistake and Blunder is given one category (Allowed checkmate, Walked into a fork, Ignored their threat, Left a piece hanging, Bad trade, Missed a win, Missed a draw, Let them escape or Other), and My games shows your three most common ones with a lesson for each. The rules live in `src/review.js`.
+Finished, unfinished and imported games are saved in your browser's local storage (the newest 200). A game you leave is saved once you have made a move. My games opens with your totals (games, wins, average accuracy and top mistake) and filters (All, Won, Lost, Draw, Unfinished, with counts). The game you can resume is pinned at the top with Resume; the others are listed newest first under Today, Yesterday and Earlier. Each row shows the bot (or the imported opponent, tagged Imported), the result (Won, Lost, Draw, In progress, or Unfinished for older ones) with a coloured edge, your colour, the opening, the accuracy and the time or day. Click a row or its Review button to review it; the delete button asks first. A game whose review did not finish shows Not analysed; reviewing it runs the review and saves its accuracy. Saved games and their PGN name the bot by its character (for example Pip); older records that say `Bot (~400)` are shown with the character's name too. Each Mistake and Blunder is given one category (Allowed checkmate, Walked into a fork, Ignored their threat, Left a piece hanging, Bad trade, Missed a win, Missed a draw, Let them escape or Other), and My games shows your three most common ones with a lesson for each. The rules live in `src/review.js`.
+
+## Feedback
+
+Send feedback (the speech bubble in the header) asks six tap-only questions one at a time, then takes one optional line of text. Every question can be skipped; a single-choice answer moves on by itself, and Back returns to the previous question. Nothing is sent until you press Send, and only if you answered at least one question. After your third finished game Home shows a small prompt to give feedback, until you send it or dismiss it. The answers go to `POST /api/feedback` and are stored with the app version and the date; no IP address, browser details, email or name is stored. The questions and the server-side validation share `src/feedback.js`.
+
+## Privacy
+
+Your games and settings stay in your browser's local storage. Only two things leave the browser: feedback you choose to send, and, on the deployed site only, cookieless Cloudflare Web Analytics, which counts page views. The analytics script is added by `vite.config.js` to the production build only, so `npm run dev` sends nothing.
+
+## Deploying
+
+The site runs on Cloudflare Workers with static assets (`wrangler.jsonc`). `npm run build` writes the static site to `dist/`, which is served as assets with the headers in `public/_headers` (a strict Content Security Policy). Only requests to `/api/*` run the Worker in `worker/index.js` first:
+
+- `POST /api/feedback` accepts JSON of at most 2 KB, checks every field against the questions in `src/feedback.js` (the note at most 300 characters) and stores it in the Workers KV namespace bound as `FEEDBACK`, under a key `fb:<ISO time>:<random>`. It answers 204 when stored, 400 for invalid data, 405 for other methods, 413 for a body that is too large, 415 for a body that is not JSON and 429 when rate limited. Responses are `no-store` and `nosniff`.
+- The rate limit is the Workers Rate Limiting binding `FEEDBACK_LIMIT`: 5 messages a minute per client address. The address is only the limiter's key and is never stored.
+- Any other `/api/*` path answers 404.
+
+To try the Worker locally, run `npm run build` and then `npx wrangler dev`; it uses a local KV simulation, not the real namespace. `npx wrangler deploy --dry-run` lists the bindings without deploying.
 
 Other commands:
 
-- `npm run build` builds a static site into `dist/`.
+- `npm run build` builds the static site into `dist/`.
 - `npm test` runs the unit tests.
 - `npm run copy-pieces` extracts the piece images into `src/pieces/` again (they are already included).
 - `npm run build-openings -- <folder>` rebuilds `public/openings.json` from the `a.tsv` to `e.tsv` files of lichess-org/chess-openings downloaded into that folder.

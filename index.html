@@ -2,13 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
     <title>Chess Coach</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <main class="layout" id="game-view">
+    <header class="app-header">
+      <div class="app-header-inner">
+        <button id="brand-home" type="button" class="brand" title="Play">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" /><path d="M16 7.5a3 3 0 00-1.6 5.5c-1 .7-1.9 1.6-1.9 3.2h7c0-1.6-.9-2.5-1.9-3.2A3 3 0 0016 7.5zM12 18h8l1 4.5H11zM9.5 24.5h13" /></svg>
+          <span class="brand-name">Chess Coach</span>
+        </button>
+        <nav class="app-nav" aria-label="Main">
+          <button id="nav-play" type="button" class="nav-tab" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2.6 2.6 0 00-1.5 4.7C9.4 9 8.8 10 8.8 11.5h6.4c0-1.5-.6-2.5-1.7-3.3A2.6 2.6 0 0012 3.5zM9.6 14h4.8l1.1 4.5h-7zM6.5 20.5h11" /></svg>
+            <span>Play</span>
+          </button>
+          <button id="nav-games" type="button" class="nav-tab">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>
+            <span class="nav-long">My games</span><span class="nav-short">Games</span>
+          </button>
+        </nav>
+        <button id="feedback-open" type="button" class="icon-btn has-tip" aria-label="Send feedback" data-tip="Send feedback">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 013.5 15V6A1.5 1.5 0 015 4.5z" /><path d="M8 9h8M8 12.5h5" /></svg>
+        </button>
+      </div>
+    </header>
+    <main class="layout" id="game-view" hidden>
       <section class="board-column" aria-label="Board">
         <div class="player-bar" id="bar-top">
           <div class="avatar" aria-hidden="true">
@@ -66,10 +87,6 @@
       </section>
       <aside class="panel">
         <div class="toolbar" role="toolbar" aria-label="Game controls">
-          <button id="new-game" type="button" class="tool" aria-label="New game" data-tip="New game">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            <span class="tool-label">New</span>
-          </button>
           <button id="take-back" type="button" class="tool" aria-label="Undo (take back)" data-tip="Take back">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 010 11H11" /></svg>
             <span class="tool-label">Undo</span>
@@ -94,20 +111,15 @@
               <button id="review" type="button" class="menu-item">Review game</button>
               <div class="menu-sep" role="separator"></div>
               <button id="import" type="button" class="menu-item">Import PGN</button>
-              <button id="my-games" type="button" class="menu-item">My games</button>
               <div class="menu-sep" role="separator"></div>
+              <label class="switch menu-switch menu-sound"><span>Sound</span><input id="sound-on" type="checkbox" role="switch" checked /></label>
               <label class="switch menu-switch"><span>Blunder warning</span><input id="warn-on" type="checkbox" role="switch" checked /></label>
               <label class="switch menu-switch"><span>Show coach</span><input id="coach-on" type="checkbox" role="switch" checked /></label>
               <label class="switch menu-switch"><span>Show evaluation bar</span><input id="eval-on" type="checkbox" role="switch" checked /></label>
             </div>
           </div>
         </div>
-        <div id="leave-prompt" class="prompt" role="alert" hidden>
-          <span>Leave this game?</span>
-          <button id="leave-yes" type="button" class="primary">Yes</button>
-          <button id="leave-no" type="button">No</button>
-        </div>
-        <div id="game-prompt" class="prompt" role="alert" hidden></div>
+        <div id="game-prompt" class="offer-card" role="alert" hidden></div>
         <div id="preview-bar" class="prompt preview-bar" hidden>
           <span id="preview-text" role="status"></span>
           <button id="preview-back" type="button" class="primary">Back to game</button>
@@ -151,102 +163,245 @@
         </div>
       </aside>
     </main>
-    <div id="start-screen" class="start" role="dialog" aria-modal="true" aria-labelledby="start-title">
-      <form id="start-form" class="start-card">
-        <div class="start-setup">
-          <div class="brand">
-            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7" /><path d="M16 7.5a3 3 0 00-1.6 5.5c-1 .7-1.9 1.6-1.9 3.2h7c0-1.6-.9-2.5-1.9-3.2A3 3 0 0016 7.5zM12 18h8l1 4.5H11zM9.5 24.5h13" /></svg>
-            <div>
-              <h1 id="start-title">Chess Coach</h1>
-              <p class="tagline">Play a bot at your level and learn from every move.</p>
-            </div>
+    <div id="home" class="home">
+      <main id="home-main" class="home-main page">
+        <h1 class="visually-hidden">Chess Coach</h1>
+        <section id="hero" class="hero">
+          <figure class="hero-figure">
+            <div id="hero-board" class="hero-board" aria-hidden="true"></div>
+            <figcaption id="hero-caption">The Opera Game, Paris 1858</figcaption>
+          </figure>
+          <div id="hero-pitch" class="hero-text">
+            <h2 class="hero-title">Play a bot at your level.</h2>
+            <p class="hero-sub">The coach explains every move.</p>
           </div>
-          <fieldset class="field">
-            <legend>Play as</legend>
-            <div class="color-tiles">
-              <label class="color-tile">
-                <input type="radio" name="color" value="w" checked />
-                <span class="tile-face"><span class="tile-art"><img data-piece="wk" alt="" /></span>White</span>
-              </label>
-              <label class="color-tile">
-                <input type="radio" name="color" value="random" />
-                <span class="tile-face"><span class="tile-art split"><img data-piece="wk" alt="" /><img data-piece="bk" alt="" /></span>Random</span>
-              </label>
-              <label class="color-tile">
-                <input type="radio" name="color" value="b" />
-                <span class="tile-face"><span class="tile-art"><img data-piece="bk" alt="" /></span>Black</span>
-              </label>
+          <ul id="hero-points" class="hero-points">
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg>Bots from ~400 to full strength</li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg>Free, with no account to make</li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg>Your games stay in this browser</li>
+          </ul>
+          <ul id="continue-points" class="hero-points" hidden></ul>
+          <div id="continue" class="hero-text" hidden>
+            <h2 class="hero-title">Continue your game</h2>
+            <p class="continue-who">
+              <svg id="continue-avatar" class="bot-avatar" viewBox="0 0 48 48" aria-hidden="true"></svg>
+              <strong id="continue-name"></strong>
+              <span id="continue-level" class="level-pill"></span>
+            </p>
+            <p id="continue-text" class="continue-text"></p>
+            <p id="continue-opening" class="continue-opening"></p>
+          </div>
+          <button id="continue-resume" type="button" class="primary large" hidden>Resume</button>
+        </section>
+        <div class="home-grid">
+          <form id="start-form" class="home-card new-game" aria-labelledby="new-title">
+            <div class="new-head">
+              <h2 id="new-title">New game</h2>
+              <div class="segmented-field" role="radiogroup" aria-labelledby="color-label">
+                <span id="color-label" class="segmented-label">Play as</span>
+                <div class="segmented">
+                  <label class="segment">
+                    <input type="radio" name="color" value="w" checked />
+                    <span><img data-piece="wk" alt="" />White</span>
+                  </label>
+                  <label class="segment">
+                    <input type="radio" name="color" value="random" />
+                    <span><span class="split-king"><img data-piece="wk" alt="" /><img data-piece="bk" alt="" /></span>Random</span>
+                  </label>
+                  <label class="segment">
+                    <input type="radio" name="color" value="b" />
+                    <span><img data-piece="bk" alt="" />Black</span>
+                  </label>
+                </div>
+              </div>
             </div>
-          </fieldset>
-          <fieldset class="field">
-            <legend>Bot strength</legend>
-            <div id="level" class="bot-cards"></div>
-          </fieldset>
-          <button id="start-game" type="submit" class="primary big">Start game</button>
-          <div class="start-links">
-            <button id="start-import" type="button" class="ghost">Import PGN</button>
-            <button id="start-games" type="button" class="ghost">My games</button>
+            <fieldset class="field">
+              <legend>Bot strength</legend>
+              <div id="level" class="bot-cards"></div>
+            </fieldset>
+            <button id="start-game" type="submit" class="primary large block">Start game</button>
+          </form>
+          <div class="home-side">
+            <section id="progress" class="home-card progress" aria-labelledby="progress-title" hidden>
+              <h2 id="progress-title">Your progress</h2>
+              <div id="progress-body" class="progress-body"></div>
+              <div class="side-actions">
+                <button id="open-games" type="button" class="secondary block">View my games</button>
+                <div class="side-row">
+                  <button id="start-import" type="button" class="secondary">Import PGN</button>
+                  <button id="how-open" type="button" class="ghost">How the coach works</button>
+                </div>
+              </div>
+            </section>
+            <section id="how" class="home-card how" aria-labelledby="how-title">
+              <h2 id="how-title">How the coach works</h2>
+              <ol class="how-steps">
+                <li>
+                  <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="12" width="40" height="40" rx="4" class="art-board" /><path d="M4 32h40M24 12v40" class="art-grid" /><path d="M14 42l20-20" class="art-arrow" /><path d="M27 21h8v8" class="art-arrow" /><rect x="34" y="4" width="26" height="18" rx="5" class="art-bubble" /><path d="M40 11h14M40 16h9" class="art-lines" /></svg>
+                  <div>
+                    <h3>They move, the coach explains</h3>
+                    <p>After each bot move you see what it does and what it threatens.</p>
+                  </div>
+                </li>
+                <li>
+                  <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><circle cx="26" cy="26" r="16" class="art-bubble" /><path d="M21 21a5 5 0 119 3c-2 1.5-4 2.5-4 5.5" class="art-lines" /><circle cx="26" cy="35" r="1.6" class="art-dot" /><rect x="30" y="44" width="30" height="14" rx="7" class="art-button" /><path d="M39 51h12" class="art-button-ink" /></svg>
+                  <div>
+                    <h3>Think first, then Show answer</h3>
+                    <p>Answer the coach's question in your head, then check the best moves.</p>
+                  </div>
+                </li>
+                <li>
+                  <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="6" width="40" height="52" rx="5" class="art-board" /><path d="M16 18h24M16 30h24M16 42h16" class="art-lines" /><circle cx="46" cy="44" r="12" class="art-bubble" /><path d="M46 38v7M46 49v.5" class="art-mark" /></svg>
+                  <div>
+                    <h3>Review your mistakes after the game</h3>
+                    <p>Every mistake is explained, and your most common one gets a lesson.</p>
+                  </div>
+                </li>
+              </ol>
+              <div class="side-actions">
+                <button id="how-import" type="button" class="secondary">Import PGN</button>
+              </div>
+            </section>
+            <section id="feedback-nudge" class="home-card nudge" aria-labelledby="nudge-title" hidden>
+              <button id="nudge-close" type="button" class="icon-btn small" aria-label="Dismiss" title="Dismiss">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+              <h3 id="nudge-title">Got 20 seconds?</h3>
+              <p>Tell us how the coach is doing. Six quick taps.</p>
+              <button id="nudge-open" type="button" class="secondary small">Give feedback</button>
+            </section>
           </div>
         </div>
-        <div class="start-side">
-          <section id="progress" class="progress" aria-labelledby="progress-title" hidden>
-            <h2 id="progress-title">Your progress</h2>
-            <div id="progress-body"></div>
-            <button id="how-toggle" type="button" class="link-button" aria-expanded="false" aria-controls="how">How the coach works</button>
-          </section>
-          <section id="how" class="how" aria-labelledby="how-title">
-            <h2 id="how-title">How the coach works</h2>
-            <ol class="how-steps">
-              <li>
-                <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="12" width="40" height="40" rx="4" class="art-board" /><path d="M4 32h40M24 12v40" class="art-grid" /><path d="M14 42l20-20" class="art-arrow" /><path d="M27 21h8v8" class="art-arrow" /><rect x="34" y="4" width="26" height="18" rx="5" class="art-bubble" /><path d="M40 11h14M40 16h9" class="art-lines" /></svg>
-                <div>
-                  <h3>They move, the coach explains</h3>
-                  <p>After each bot move you see what it does and what it threatens.</p>
-                </div>
-              </li>
-              <li>
-                <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><circle cx="26" cy="26" r="16" class="art-bubble" /><path d="M21 21a5 5 0 119 3c-2 1.5-4 2.5-4 5.5" class="art-lines" /><circle cx="26" cy="35" r="1.6" class="art-dot" /><rect x="30" y="44" width="30" height="14" rx="7" class="art-button" /><path d="M39 51h12" class="art-button-ink" /></svg>
-                <div>
-                  <h3>Think first, then Show answer</h3>
-                  <p>Answer the coach's question in your head, then check the best moves.</p>
-                </div>
-              </li>
-              <li>
-                <svg class="how-art" viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="6" width="40" height="52" rx="5" class="art-board" /><path d="M16 18h24M16 30h24M16 42h16" class="art-lines" /><circle cx="46" cy="44" r="12" class="art-bubble" /><path d="M46 38v7M46 49v.5" class="art-mark" /></svg>
-                <div>
-                  <h3>Review your mistakes after the game</h3>
-                  <p>Every mistake is explained, and your most common one gets a lesson.</p>
-                </div>
-              </li>
-            </ol>
-          </section>
+      </main>
+      <section id="games-section" class="games-section page" aria-labelledby="games-title" hidden>
+        <h2 id="games-title" class="page-title" tabindex="-1">My games</h2>
+        <div id="games-body" class="games-body"></div>
+      </section>
+      <footer class="app-foot">
+        <div class="page foot-inner">
+          <div class="foot-links">
+            <button id="about-open" type="button" class="ghost small">About</button>
+            <a class="foot-link" href="https://github.com/imohib168/chess-coach/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer">Report a bug</a>
+            <a class="foot-link github" href="https://github.com/imohib168" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+            </a>
+          </div>
+          <p class="foot-note">Your games stay in this browser.</p>
         </div>
-      </form>
+      </footer>
     </div>
-    <dialog id="import-dialog" class="modal" aria-labelledby="import-title">
+    <nav class="tabbar" aria-label="Main">
+      <button id="tabbar-play" type="button" class="tabbar-item" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2.6 2.6 0 00-1.5 4.7C9.4 9 8.8 10 8.8 11.5h6.4c0-1.5-.6-2.5-1.7-3.3A2.6 2.6 0 0012 3.5zM9.6 14h4.8l1.1 4.5h-7zM6.5 20.5h11" /></svg>
+        <span>Play</span>
+      </button>
+      <button id="tabbar-games" type="button" class="tabbar-item">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>
+        <span>My games</span>
+      </button>
+      <button id="tabbar-feedback" type="button" class="tabbar-item">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 013.5 15V6A1.5 1.5 0 015 4.5z" /><path d="M8 9h8M8 12.5h5" /></svg>
+        <span>Feedback</span>
+      </button>
+    </nav>
+    <dialog id="import-dialog" class="modal import-modal" aria-labelledby="import-title" aria-describedby="import-sub">
       <form id="import-form" method="dialog">
-        <h2 id="import-title">Import PGN</h2>
-        <textarea id="import-text" rows="10" spellcheck="false" placeholder="Paste a game in PGN format" aria-label="PGN text"></textarea>
-        <label class="modal-field">
-          You played
-          <select id="import-color">
-            <option value="w">White</option>
-            <option value="b">Black</option>
-          </select>
-        </label>
-        <p id="import-error" class="modal-error" role="alert"></p>
-        <div class="modal-buttons">
-          <button id="import-cancel" type="button">Cancel</button>
-          <button type="submit" class="primary">Import</button>
+        <div class="import-head">
+          <div>
+            <h2 id="import-title">Import a game</h2>
+            <p id="import-sub" class="import-sub">Paste a PGN from chess.com, Lichess or any chess app.</p>
+          </div>
+          <button id="import-close" type="button" class="icon-btn" aria-label="Close" title="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <textarea id="import-text" rows="8" spellcheck="false" placeholder="[White &quot;You&quot;]&#10;[Black &quot;Friend&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 ..." aria-label="PGN text"></textarea>
+        <div class="import-row">
+          <p id="import-check" class="import-check" role="status" aria-live="polite"></p>
+          <button id="import-file-open" type="button" class="ghost small import-file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 17v-6M9 14l3-3 3 3" /></svg>
+            Open .pgn file
+          </button>
+          <input id="import-file" type="file" accept=".pgn,text/plain" hidden />
+        </div>
+        <div class="segmented-field import-color" role="radiogroup" aria-labelledby="import-color-label">
+          <span id="import-color-label" class="segmented-label">You played</span>
+          <div class="segmented">
+            <label class="segment">
+              <input type="radio" name="import-color" value="w" checked />
+              <span><img data-piece="wk" alt="" /><span class="segment-name">White</span></span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="import-color" value="b" />
+              <span><img data-piece="bk" alt="" /><span class="segment-name">Black</span></span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-buttons import-foot">
+          <button id="import-cancel" type="button" class="secondary">Cancel</button>
+          <button id="import-submit" type="submit" class="primary" disabled>Import game</button>
         </div>
       </form>
     </dialog>
-    <dialog id="games-dialog" class="modal games-modal" aria-labelledby="games-title">
-      <div class="modal-head">
-        <h2 id="games-title">My games</h2>
-        <button id="games-close" type="button">Close</button>
+    <dialog id="unfinished-dialog" class="modal" aria-labelledby="unfinished-text">
+      <p id="unfinished-text"></p>
+      <div class="modal-buttons">
+        <button id="unfinished-resign" type="button" class="danger">Resign and start new</button>
+        <button id="unfinished-resume" type="button" class="primary">Resume game</button>
       </div>
-      <div id="games-body"></div>
+    </dialog>
+    <dialog id="resign-dialog" class="modal confirm-modal" aria-labelledby="resign-title" aria-describedby="resign-text">
+      <div class="confirm-head">
+        <h2 id="resign-title">Resign this game?</h2>
+        <button id="resign-close" type="button" class="icon-btn" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <p id="resign-text"></p>
+      <div class="modal-buttons">
+        <button id="resign-confirm" type="button" class="danger">Resign</button>
+        <button id="resign-keep" type="button" class="secondary" autofocus>Keep playing</button>
+      </div>
+    </dialog>
+    <dialog id="how-dialog" class="modal" aria-labelledby="how-dialog-title">
+      <div class="modal-head">
+        <h2 id="how-dialog-title">How the coach works</h2>
+        <button id="how-close" type="button">Close</button>
+      </div>
+      <div id="how-dialog-body"></div>
+    </dialog>
+    <dialog id="about-dialog" class="modal" aria-labelledby="about-title">
+      <div class="modal-head">
+        <h2 id="about-title">About Chess Coach</h2>
+        <button id="about-close" type="button">Close</button>
+      </div>
+      <p>A free chess trainer for beginners. Your games stay in this browser.</p>
+      <ul class="credits">
+        <li>Chess Coach is free software under the GPL-3.0 licence. <a href="https://github.com/imohib168/chess-coach" target="_blank" rel="noopener noreferrer">Source code</a></li>
+        <li>The engine is <a href="https://stockfishchess.org" target="_blank" rel="noopener noreferrer">Stockfish</a>, free software under the GPL-3.0 licence.</li>
+        <li>Pieces: the cburnett set by Colin M. L. Burnett, CC BY-SA 3.0.</li>
+        <li>Opening names: <a href="https://github.com/lichess-org/chess-openings" target="_blank" rel="noopener noreferrer">lichess-org/chess-openings</a>, CC0.</li>
+      </ul>
+    </dialog>
+    <dialog id="feedback-dialog" class="modal feedback-modal" aria-labelledby="feedback-title">
+      <div class="fb-head">
+        <button id="fb-back" type="button" class="ghost small fb-back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          Back
+        </button>
+        <div class="fb-progress">
+          <span id="fb-count" class="fb-count"></span>
+          <span id="fb-dots" class="fb-dots" aria-hidden="true"></span>
+        </div>
+        <button id="feedback-close" type="button" class="icon-btn" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div id="fb-step" class="fb-step"></div>
+      <div id="fb-foot" class="fb-foot">
+        <button id="fb-skip" type="button" class="ghost">Skip</button>
+        <button id="fb-next" type="button" class="primary">Next</button>
+      </div>
     </dialog>
     <dialog id="option-dialog" class="modal option-modal" aria-labelledby="option-title">
       <div class="modal-head">

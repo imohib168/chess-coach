@@ -28,6 +28,13 @@ export function gameResult(chess, headers = {}) {
   return RESULTS.includes(headers.Result) ? headers.Result : '*';
 }
 
+// Full moves, so a game that ends on White's move still counts that move.
+export function pgnSummary(chess, headers, opening) {
+  const moves = Math.ceil(chess.history().length / 2);
+  const result = gameResult(chess, headers);
+  return [`${moves} ${moves === 1 ? 'move' : 'moves'}`, result === '*' ? null : result, opening].filter(Boolean).join(' \u00b7 ');
+}
+
 export function resultFor(result, color) {
   if (result === '1/2-1/2') return 'Draw';
   if (result === '1-0') return color === 'w' ? 'Won' : 'Lost';

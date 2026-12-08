@@ -57,7 +57,7 @@ export function progressStats(games) {
   const accuracy = scored.length ? Math.round(scored.reduce((sum, g) => sum + g.accuracy, 0) / scored.length) : null;
   return {
     played: games.length,
-    recent: games.slice(0, RECENT_GAMES).map((g) => resultFor(g?.result, g?.color)),
+    recent: games.map((g) => resultFor(g?.result, g?.color)).filter((r) => r !== 'Unfinished').slice(0, RECENT_GAMES),
     accuracy,
     analysed: scored.length,
     common: topMistakes(games, 1)[0] ?? null,

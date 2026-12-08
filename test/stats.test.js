@@ -60,11 +60,17 @@ describe('progressStats', () => {
     ];
     expect(progressStats(games)).toEqual({
       played: 6,
-      recent: ['Won', 'Lost', 'Draw', 'Unfinished', 'Won'],
+      recent: ['Won', 'Lost', 'Draw', 'Won', 'Lost'],
       accuracy: 75,
       analysed: 4,
       common: { category: 'Left a piece hanging', count: 3, lesson: CATEGORY_LESSONS['Left a piece hanging'] },
     });
+  });
+
+  it('skips unfinished games in the last results', () => {
+    const games = [game('*', 'w'), game('1-0', 'w'), game('*', 'b'), game('0-1', 'w'), game('*', 'w')];
+    expect(progressStats(games).recent).toEqual(['Won', 'Lost']);
+    expect(progressStats([game('*', 'w')]).recent).toEqual([]);
   });
 });
 
