@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { fromUci, gameOverText, movePairs, takeBack, toUci } from '../src/game.js';
+import { fromUci, gameOverText, lineMoves, lineText, movePairs, takeBack, toUci } from '../src/game.js';
 
 function play(chess, moves) {
   for (const san of moves) chess.move(san);
@@ -68,5 +68,18 @@ describe('move helpers', () => {
     expect(toUci({ from: 'e7', to: 'e8', promotion: 'q' })).toBe('e7e8q');
     expect(fromUci('e7e8q')).toEqual({ from: 'e7', to: 'e8', promotion: 'q' });
     expect(fromUci('e2e4').promotion).toBeUndefined();
+  });
+});
+
+describe('lineMoves and lineText', () => {
+  const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+
+  it('numbers a line that starts with a Black move', () => {
+    expect(lineText(lineMoves(fen, ['b8c6', 'f1b5', 'a7a6', 'b5a4', 'g8f6', 'e1g1', 'f8e7']))).toBe('2... Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O');
+  });
+
+  it('stops at the first move that is not legal', () => {
+    expect(lineMoves(fen, ['b8c6', 'e2e5', 'a7a6']).map((m) => m.san)).toEqual(['Nc6']);
+    expect(lineText([])).toBe('');
   });
 });

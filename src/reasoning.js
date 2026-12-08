@@ -18,7 +18,7 @@ import {
   yours,
 } from './coach.js';
 import { ESCAPE_TEXT, LOSING_CP, SAVING_TEXT, drawKind, drawnText, escapeKind, stalemates, wasLosing } from './draws.js';
-import { fromUci } from './game.js';
+import { fromUci, lineMoves } from './game.js';
 import { materialBalance } from './material.js';
 
 export const GOOD_MARGIN = 80;
@@ -242,6 +242,56 @@ export function lossReason(fen, line) {
   return null;
 }
 
+// How far a line is from the best one, in words and pawns a beginner can follow.
+export function scoreGap(fen, line, best) {
+  if (line.move === best.move) return "the engine's top choice in this position";
+  const bestSan = tryMove(fen, best.move)?.move.san ?? best.move;
+  if (line.mate < 0 && !(best.mate < 0)) return `it lets them force checkmate, and the best move (${bestSan}) does not`;
+  if (best.mate > 0 && !(line.mate > 0)) return `the best move (${bestSan}) forces checkmate and this one does not`;
+  if (best.mate > 0) {
+    return line.mate === best.mate ? `it forces checkmate as fast as the best move (${bestSan})` : `it forces checkmate in ${line.mate} moves, the best move (${bestSan}) in ${best.mate}`;
+  }
+  const pawns = Math.round(Math.max(0, lineValue(best) - lineValue(line)) / 10) / 10;
+  if (pawns === 0) return `about as good as the best move (${bestSan})`;
+  return `about ${pawns} ${pawns === 1 ? 'pawn' : 'pawns'} worse than the best move (${bestSan})`;
+}
+
+// How the engine's line punishes a mistake, told from its reply; null when the line shows nothing concrete.
+export function punishment(fen, line) {
+  const { moves, material } = playOut(fen, line.pv);
+  const [mine, reply] = moves;
+  if (!mine || !reply) return null;
+  const answer = `They answer ${reply.san}`;
+  if (line.mate < 0) return reply.san.endsWith('#') ? `${answer}: checkmate.` : `${answer}, and they can force checkmate in ${-line.mate} moves.`;
+  if (material >= 0) return null;
+  const lose = `you lose ${points(-material)}`;
+  if (mine.captured && reply.captured && reply.to === mine.to) {
+    const got = PIECE_VALUES[mine.captured];
+    const gave = PIECE_VALUES[mine.piece];
+    return `${answer}, taking back on ${reply.to}: ${material === got - gave ? `you lose ${gave} for ${got}` : lose}.`;
+  }
+  if (!reply.captured) return `${answer}. After the moves that follow, ${lose}.`;
+  const lost = { type: reply.captured, square: capturedSquare(reply) };
+  const guarded = new Chess(mine.after).attackers(lost.square, mine.color).length > 0;
+  let why = '';
+  if (!guarded) why = ', because nothing defends it';
+  else if (PIECE_VALUES[reply.piece] < PIECE_VALUES[lost.type]) why = `, because their ${NAMES[reply.piece]} is worth less than your ${NAMES[lost.type]}`;
+  const verb = -material >= PIECE_VALUES[lost.type] ? 'wins' : 'takes';
+  return `${answer}: it ${verb} ${yours(lost)}${why}. In the end ${lose}.`;
+}
+
+// option is a coach option: its label, the position, its line and the best line there.
+export function optionDetails({ label, fen, line, best, reason }) {
+  const mistake = label === 'Tempting mistake';
+  const parts = mistake ? moveReasons(fen, line).filter((p) => p.tag !== 'solid') : [];
+  return {
+    verdict: `${label}: ${scoreGap(fen, line, best)}.`,
+    does: mistake ? (parts.length ? `It ${sentence(parts)}.` : null) : reason,
+    punish: mistake ? punishment(fen, line) : null,
+    moves: lineMoves(fen, line.pv),
+  };
+}
+
 function captureOrder(chess) {
   const count = (square) => exchange(chess, square).defenders;
   return (a, b) => {
@@ -325,7 +375,7 @@ export function tutorOptions(fen, realLines, candidates, savingDraw = false) {
     const passive = i > 0 && parts.length === 1 && parts[0].tag === 'safe';
     let text = parts.length ? `It ${sentence(parts)}` : 'The engine rates it close to the best move';
     if (passive) text += ', but it does not attack anything';
-    return { label: GOOD_LABELS[i], move: line.move, san: san(line.move), parts, text: `${text}.` };
+    return { label: GOOD_LABELS[i], move: line.move, san: san(line.move), parts, text: `${text}.`, line };
   });
 
   const losing = [];
@@ -333,7 +383,7 @@ export function tutorOptions(fen, realLines, candidates, savingDraw = false) {
     if (!c.line || best - lineValue(c.line) < MISTAKE_LOSS) continue;
     const reason = c.kind === 'stalemate' ? { text: `it ${ESCAPE_TEXT.stalemate}` } : lossReason(fen, c.line);
     if (!reason) continue;
-    losing.push({ kind: c.kind, move: c.line.move, san: san(c.line.move), reason });
+    losing.push({ kind: c.kind, move: c.line.move, san: san(c.line.move), reason, line: c.line });
   }
   const mistakes = [];
   for (const m of losing) if (mistakes.length < MAX_MISTAKES && !mistakes.some((x) => x.kind === m.kind)) mistakes.push(m);
@@ -494,11 +544,13 @@ export function tutorReport(move, analysis) {
   const answer = [{ text: 'Why it matters', kind: 'heading' }];
   for (const text of whyItMatters(s, analysis)) answer.push({ text, kind: 'info' });
   answer.push({ text: 'Your options', kind: 'heading' });
-  for (const o of good) answer.push({ text: `${o.label}: ${o.san}. ${o.text}`, kind: 'good', option: { label: o.label, san: o.san, reason: o.text, move: o.move } });
+  const best = analysis.real[0];
+  for (const o of good) answer.push({ text: `${o.label}: ${o.san}. ${o.text}`, kind: 'good', option: { label: o.label, san: o.san, reason: o.text, move: o.move, fen, line: o.line, best } });
   for (const m of mistakes) {
     const head = m.kind === 'ignore' ? `Ignoring it (for example ${m.san})` : m.san;
     const reason = `${capitalise(m.reason.text)}.`;
-    answer.push({ text: `Tempting mistake: ${head}. ${reason}`, kind: 'mistake', option: { label: 'Tempting mistake', san: head, reason, move: m.kind === 'ignore' ? null : m.move } });
+    const option = { label: 'Tempting mistake', san: head, reason, move: m.kind === 'ignore' ? null : m.move, fen, line: m.line, best };
+    answer.push({ text: `Tempting mistake: ${head}. ${reason}`, kind: 'mistake', option });
   }
   answer.push({ text: 'Lesson', kind: 'heading' });
   const lesson = pickLesson({

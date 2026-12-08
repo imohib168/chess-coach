@@ -108,6 +108,10 @@
           <button id="leave-no" type="button">No</button>
         </div>
         <div id="game-prompt" class="prompt" role="alert" hidden></div>
+        <div id="preview-bar" class="prompt preview-bar" hidden>
+          <span id="preview-text" role="status"></span>
+          <button id="preview-back" type="button" class="primary">Back to game</button>
+        </div>
         <section class="status" id="status" aria-live="polite"></section>
         <div class="tabs" role="tablist" aria-label="Panel">
           <button id="tab-coach" type="button" role="tab" aria-selected="true" aria-controls="panel-coach">Coach</button>
@@ -243,6 +247,16 @@
         <button id="games-close" type="button">Close</button>
       </div>
       <div id="games-body"></div>
+    </dialog>
+    <dialog id="option-dialog" class="modal option-modal" aria-labelledby="option-title">
+      <div class="modal-head">
+        <h2 id="option-title"></h2>
+        <button id="option-close" type="button">Close</button>
+      </div>
+      <div id="option-body"></div>
+      <div class="modal-buttons">
+        <button id="option-show" type="button" class="primary">Show on board</button>
+      </div>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

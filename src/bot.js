@@ -7,7 +7,7 @@ export const LEVELS = [
   { id: '800', label: '~800', depth: 8, multipv: 8, randomChance: 0.05, temperature: 100 },
   { id: '1000', label: '~1000', depth: 9, multipv: 8, randomChance: 0.025, temperature: 60 },
   { id: '1200', label: '~1200', depth: 10, multipv: 6, randomChance: 0.01, temperature: 30 },
-  { id: 'full', label: 'Full strength', depth: 14, multipv: 1, randomChance: 0, temperature: 0 },
+  { id: 'full', label: 'Full strength', depth: 14, multipv: 1, randomChance: 0, temperature: 0, openingLines: 3 },
 ];
 
 export function levelById(id) {
@@ -17,6 +17,17 @@ export function levelById(id) {
 export const MATE_VALUE = 100000;
 // Caps how much a single line can be penalised, so even a missed mate keeps a tiny chance at weak levels.
 const MAX_LOSS = 1000;
+const OPENING_MOVES = 10;
+// In the opening, full strength picks at random among lines this close to the best, so its games differ.
+export const OPENING_MARGIN = 20;
+
+export function inOpening(fen) {
+  return Number(fen.split(' ')[5]) <= OPENING_MOVES;
+}
+
+export function searchLines(level, fen) {
+  return level.openingLines && inOpening(fen) ? level.openingLines : level.multipv;
+}
 
 export function lineValue(line) {
   if (line.mate != null) {
@@ -25,7 +36,7 @@ export function lineValue(line) {
   return line.scoreCp ?? 0;
 }
 
-export function pickMove(lines, legalMoves, level, rng = Math.random) {
+export function pickMove(lines, legalMoves, level, rng = Math.random, opening = false) {
   if (legalMoves.length === 0) return null;
   const randomMove = () => legalMoves[Math.floor(rng() * legalMoves.length)];
 
@@ -35,7 +46,12 @@ export function pickMove(lines, legalMoves, level, rng = Math.random) {
 
   const values = candidates.map(lineValue);
   const best = Math.max(...values);
-  if (level.temperature <= 0) return candidates[values.indexOf(best)].move;
+  if (level.temperature <= 0) {
+    const top = candidates[values.indexOf(best)];
+    if (!opening || !level.openingLines || top.mate != null) return top.move;
+    const close = candidates.filter((l, i) => l.mate == null && values[i] >= best - OPENING_MARGIN);
+    return close[Math.floor(rng() * close.length)].move;
+  }
 
   const weights = values.map((v) => Math.exp(-Math.min(best - v, MAX_LOSS) / level.temperature));
   const total = weights.reduce((a, b) => a + b, 0);

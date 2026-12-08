@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { LEVELS, fallbackMove, levelById, lineValue, pickMove } from '../src/bot.js';
+import { LEVELS, OPENING_MARGIN, fallbackMove, inOpening, levelById, lineValue, pickMove, searchLines } from '../src/bot.js';
 import { fromUci } from '../src/game.js';
 
 function seeded(seed) {
@@ -83,6 +83,48 @@ describe('pickMove', () => {
     expect(lineValue({ mate: -6 })).toBeLessThan(lineValue({ scoreCp: -5000 }));
     const move = pickMove([{ move: 'g1f3', scoreCp: 800 }, { move: 'd1h5', mate: 1 }], legal, levelById('full'));
     expect(move).toBe('d1h5');
+  });
+});
+
+describe('full strength in the opening', () => {
+  const full = levelById('full');
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const later = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 11';
+  const pick = (opening, rng) => pickMove(lines.slice(0, 3), legal, full, rng, opening);
+
+  it('searches three lines up to move 10 and one after', () => {
+    expect(inOpening(start)).toBe(true);
+    expect(searchLines(full, start)).toBe(3);
+    expect(searchLines(full, later)).toBe(1);
+    expect(searchLines(levelById('400'), start)).toBe(10);
+  });
+
+  it('picks uniformly among lines within the margin of the best', () => {
+    expect(lineValue(lines[0]) - lineValue(lines[2])).toBeLessThanOrEqual(OPENING_MARGIN);
+    expect([0, 0.34, 0.67, 0.99].map((r) => pick(true, () => r))).toEqual(['e2e4', 'd2d4', 'g1f3', 'g1f3']);
+    const counts = {};
+    const rng = seeded(5);
+    for (let i = 0; i < 3000; i++) {
+      const move = pick(true, rng);
+      counts[move] = (counts[move] ?? 0) + 1;
+    }
+    for (const move of ['e2e4', 'd2d4', 'g1f3']) expect(counts[move] / 3000).toBeGreaterThan(0.28);
+  });
+
+  it('never picks a line more than the margin worse', () => {
+    const far = [{ move: 'e2e4', scoreCp: 40 }, { move: 'd2d4', scoreCp: 19 }];
+    expect(pickMove(far, legal, full, () => 0.99, true)).toBe('e2e4');
+  });
+
+  it('plays the best line after the opening', () => {
+    expect(pick(false, () => 0.99)).toBe('e2e4');
+  });
+
+  it('keeps a forced mate and never picks a mated line', () => {
+    const mating = [{ move: 'd1h5', mate: 2 }, { move: 'e2e4', mate: 3 }, { move: 'g1f3', scoreCp: 900 }];
+    expect(pickMove(mating, legal, full, () => 0.99, true)).toBe('d1h5');
+    const mated = [{ move: 'e2e4', scoreCp: 0 }, { move: 'd2d4', scoreCp: -10 }, { move: 'g1f3', mate: -1 }];
+    expect([0, 0.5, 0.99].map((r) => pickMove(mated, legal, full, () => r, true))).toEqual(['e2e4', 'd2d4', 'd2d4']);
   });
 });
 

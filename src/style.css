@@ -1069,29 +1069,35 @@ button.tool[aria-expanded='true'] {
 
 .option {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 4px 10px;
+  width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+  font-size: inherit;
+  font-weight: 400;
+  text-align: left;
   background: var(--panel);
-  cursor: default;
-  transition: border-color 0.12s, background-color 0.12s;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, transform 0.12s, box-shadow 0.12s;
 }
 
-.option:hover,
+.option:hover:not(:disabled),
 .option:focus-visible {
   border-color: var(--line-strong);
   background: var(--raised);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
-.option.tone-good:hover,
+.option.tone-good:hover:not(:disabled),
 .option.tone-good:focus-visible {
   border-color: var(--good-ink);
 }
 
-.option.tone-mistake:hover,
+.option.tone-mistake:hover:not(:disabled),
 .option.tone-mistake:focus-visible {
   border-color: var(--mistake-ink);
 }
@@ -1123,6 +1129,62 @@ button.tool[aria-expanded='true'] {
 
 .option-reason {
   grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+.option-why {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.option:hover:not(:disabled) .option-why,
+.option:focus-visible .option-why {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.options-hint {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.option-opening {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.option-verdict {
+  font-weight: 700;
+}
+
+.option-verdict.tone-best {
+  color: var(--best-ink);
+}
+
+.option-verdict.tone-good {
+  color: var(--good-ink);
+}
+
+.option-verdict.tone-mistake {
+  color: var(--mistake-ink);
+}
+
+.option-line {
+  font-weight: 600;
+}
+
+.preview-bar {
+  border-color: var(--arrow-blue-ink);
+  background: rgba(92, 200, 245, 0.12);
+}
+
+.summary-card .opening-note {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
@@ -1513,6 +1575,10 @@ button.close-x {
 .report-body p {
   margin: 0 0 8px;
   font-size: 0.9rem;
+}
+
+.report-body .report-opening {
+  font-weight: 600;
 }
 
 .report-body .note,
@@ -2231,6 +2297,12 @@ button.big {
   text-align: right;
 }
 
+.game-opening {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .confirm {
   display: flex;
   align-items: center;
@@ -2452,6 +2524,11 @@ button.big {
 
   .tile-face:hover,
   .bot-face:hover {
+    transform: none;
+  }
+
+  .option:hover:not(:disabled),
+  .option:focus-visible {
     transform: none;
   }
 }

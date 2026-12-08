@@ -6,6 +6,7 @@
   "scripts": {
     "copy-engine": "node scripts/copy-engine.js",
     "copy-pieces": "node scripts/copy-pieces.js",
+    "build-openings": "node scripts/build-openings.js",
     "postinstall": "node scripts/copy-engine.js",
     "dev": "vite",
     "build": "vite build",

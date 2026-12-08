@@ -4,13 +4,17 @@ import {
   LESSONS,
   engineAgrees,
   mistakeCandidates,
+  optionDetails,
   pickLesson,
+  punishment,
+  scoreGap,
   see,
   tutorReport,
   verdictLabel,
   verdictReport,
 } from '../src/reasoning.js';
 import { nullMoveFen } from '../src/coach.js';
+import { lineText } from '../src/game.js';
 
 function lastMove(fen, moves) {
   const chess = new Chess(fen);
@@ -114,6 +118,59 @@ describe('the example position after 8...g5', () => {
     expect(ignore.moves).toContain('g1h1');
     expect(ignore.moves).not.toContain('c4d5');
     expect(candidates.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('the details of each option', () => {
+  const move = lastMove(undefined, EXAMPLE_GAME);
+  const options = tutorReport(move, { real: REAL, nullMove: NULL_LINES, candidates: CANDIDATES })
+    .answer.lines.filter((l) => l.option)
+    .map((l) => optionDetails(l.option));
+
+  it('gives the gap to the best move in pawns', () => {
+    expect(options.map((o) => o.verdict)).toEqual([
+      "Best: the engine's top choice in this position.",
+      'Good: about 0.5 pawns worse than the best move (Be3).',
+      'Also fine: about 0.8 pawns worse than the best move (Be3).',
+      'Tempting mistake: about 5.6 pawns worse than the best move (Be3).',
+      'Tempting mistake: about 5.1 pawns worse than the best move (Be3).',
+    ]);
+  });
+
+  it('reuses the option reason for a good move and explains what a mistake does', () => {
+    expect(options[1].does).toBe('It moves your bishop to safety on e5 (your pawn on d4 defends it) and also attacks their rook on h8.');
+    expect(options[3].does).toBe('It takes their pawn on c7 and also attacks their queen on d8.');
+    expect(options[4].does).toBeNull();
+    expect(options[0].punish).toBeNull();
+  });
+
+  it('tells how the engine line punishes a mistake', () => {
+    expect(options[3].punish).toBe('They answer Qxc7, taking back on c7: you lose 3 for 1.');
+    expect(options[4].punish).toBe('They answer gxf4: it takes your bishop on f4, because their pawn is worth less than your bishop. In the end you lose 2 points.');
+  });
+
+  it('writes the expected line with move numbers', () => {
+    expect(lineText(options[0].moves)).toBe('9. Be3 Rg8 10. e5 e6 11. d5 b5');
+    expect(lineText(options[4].moves)).toBe('9. Kh1 gxf4 10. Nxf4 e6 11. d5 Bg7');
+  });
+
+  it('says when nothing defends the piece they take', () => {
+    const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+    expect(punishment(fen, line('a7a6 f3e5 d8e7 e5f3', -120))).toBe('They answer Nxe5: it wins your pawn on e5, because nothing defends it. In the end you lose 1 point.');
+  });
+
+  it('names checkmate and stays silent when the line shows nothing concrete', () => {
+    const fen = 'rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3';
+    expect(punishment('rnbqkbnr/pppp1ppp/8/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 3 3', line('g8e7 f3f7', null, -1))).toBe('They answer Qxf7#: checkmate.');
+    expect(punishment(fen, line('d1f3 g8f6 b1c3 b8c6', 10))).toBeNull();
+  });
+
+  it('compares mates as well as scores', () => {
+    const fen = EXAMPLE_FEN;
+    expect(scoreGap(fen, line('f4d2', null, -3), line('f4e3', 50))).toBe('it lets them force checkmate, and the best move (Be3) does not');
+    expect(scoreGap(fen, line('f4d2', 900), line('f4e3', null, 2))).toBe('the best move (Be3) forces checkmate and this one does not');
+    expect(scoreGap(fen, line('f4d2', 150), line('f4e3', 250))).toBe('about 1 pawn worse than the best move (Be3)');
+    expect(scoreGap(fen, line('f4d2', 248), line('f4e3', 250))).toBe('about as good as the best move (Be3)');
   });
 });
 

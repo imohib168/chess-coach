@@ -67,3 +67,29 @@ export function positionAt(chess, ply) {
   if (ply >= history.length) return chess;
   return new Chess(ply === 0 ? history[0].before : history[ply - 1].after);
 }
+
+export const LINE_PLIES = 6;
+
+// The moves of an engine line from fen, stopping at the first one that is not legal.
+export function lineMoves(fen, pv = [], plies = LINE_PLIES) {
+  const chess = new Chess(fen);
+  const moves = [];
+  for (const uci of pv.slice(0, plies)) {
+    try {
+      moves.push(chess.move(fromUci(uci)));
+    } catch {
+      break;
+    }
+  }
+  return moves;
+}
+
+export function lineText(moves) {
+  return moves
+    .map((m, i) => {
+      const number = m.before.split(' ')[5];
+      if (m.color === 'w') return `${number}. ${m.san}`;
+      return i === 0 ? `${number}... ${m.san}` : m.san;
+    })
+    .join(' ');
+}

@@ -23,6 +23,8 @@ Use the four buttons at the bottom of the side panel, the arrow keys (Left and R
 
 After each of the bot's moves the coach describes what it did and asks you a question to think about first. Press Show answer to see why it matters (with the exchange counted in points: pawn 1, knight 3, bishop 3, rook 5, queen 9), up to three good moves (green arrows), up to two tempting mistakes (orange arrows) and a short lesson. Your own moves are graded Best, Good, Inaccuracy, Mistake or Blunder against the engine; the grade shows at the top of the coach and as a small mark in the move list. The rules behind the explanations live in `src/reasoning.js`.
 
+Click an option to open its details: how far it is from the best move in pawns, what it does, and the engine's expected line (for a tempting mistake, how they punish it). Show on board plays that line on the board as a preview; step through it with the review buttons or arrow keys, and Back to game (or Escape) returns to your game exactly as it was. The coach, the review and My games also name the opening, with a short explanation for the common ones.
+
 The evaluation bar beside the board shows the engine's score of the position on the board, taken from the searches the coach and the verdicts already ran (a full bar with a label such as M3 means a forced mate). While the coach's question is unanswered it stays neutral, so it does not give the answer away; it shows after Show answer, while reviewing moves and in game review. It is hidden while the coach is off, and Show evaluation bar in the More menu turns it off.
 
 ## Blunder warning
@@ -50,13 +52,16 @@ Other commands:
 - `npm run build` builds a static site into `dist/`.
 - `npm test` runs the unit tests.
 - `npm run copy-pieces` extracts the piece images into `src/pieces/` again (they are already included).
+- `npm run build-openings -- <folder>` rebuilds `public/openings.json` from the `a.tsv` to `e.tsv` files of lichess-org/chess-openings downloaded into that folder.
 
 ## How the bot is weakened
 
-Stockfish on its own is far too strong for a beginner. For every bot move the app asks Stockfish for several candidate lines (MultiPV) at a low depth, then picks one depending on the chosen level. Lower levels often choose a weaker line and sometimes play a random legal move, so they make real mistakes. The level settings live in `src/bot.js`.
+Stockfish on its own is far too strong for a beginner. For every bot move the app asks Stockfish for several candidate lines (MultiPV) at a low depth, then picks one depending on the chosen level. Lower levels often choose a weaker line and sometimes play a random legal move, so they make real mistakes. At full strength it plays the best move, except in the first 10 moves, where it picks at random among moves within 0.2 pawns of the best, so its openings vary. The level settings live in `src/bot.js`.
 
 ## Licence note
 
 Stockfish is free software under the GNU General Public License v3. This project uses the WebAssembly build from the `stockfish` npm package (Stockfish.js by Nathan Rugg) and bundles it for personal, local use. The licence text ships with the package in `node_modules/stockfish/Copying.txt`.
+
+Opening names come from lichess-org/chess-openings (https://github.com/lichess-org/chess-openings), released under CC0. `public/openings.json` is built from it; the short opening explanations are our own.
 
 The chess pieces are the "cburnett" set by Colin M. L. Burnett, licensed under the Creative Commons Attribution-ShareAlike 3.0 licence (https://creativecommons.org/licenses/by-sa/3.0/). The SVG files in `src/pieces/` were extracted unchanged, apart from adding a `viewBox` so they scale, from `assets/chessground.cburnett.css` in the `chessground` npm package (version 9.2.1, a development dependency only). They are shared under the same licence.

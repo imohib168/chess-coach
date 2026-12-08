@@ -2,11 +2,12 @@ import { Chess } from 'chess.js';
 import { createBoard, pieceImage } from './board.js';
 import { pieceUrl } from './pieces.js';
 import { createEngine } from './engine.js';
-import { LEVELS, fallbackMove, levelById, lineValue, pickMove } from './bot.js';
+import { LEVELS, fallbackMove, inOpening, levelById, lineValue, pickMove, searchLines } from './bot.js';
 import { nullMoveFen, whatIfReport } from './coach.js';
 import { BOT_OFFER_PLIES, DRAWN_PLIES, botOffersDraw, drawOfferReply, fiftyMoveNote, isDrawnPosition, makesThreefold, movesPlayed } from './draws.js';
-import { fromUci, gameOverText, legalUciMoves, movePairs, navigatePly, positionAt, reviewPly, takeBack, toUci } from './game.js';
-import { mistakeCandidates, tutorReport, verdictReport } from './reasoning.js';
+import { fromUci, gameOverText, legalUciMoves, lineMoves, lineText, movePairs, navigatePly, positionAt, reviewPly, takeBack, toUci } from './game.js';
+import { mistakeCandidates, optionDetails, tutorReport, verdictReport } from './reasoning.js';
+import { loadOpenings, openingAt, openingNote, openingOf, openingTable } from './openings.js';
 import { capturedPieces, materialBalance } from './material.js';
 import { playSound, soundFor, unlockAudio } from './sound.js';
 import { gamePgn, gameResult, parsePgn, playerNames, resultFor } from './pgn.js';
@@ -47,6 +48,8 @@ const evalToggle = $('eval-on');
 const evalBar = $('evalbar');
 const toastEl = $('board-toast');
 const gameOverEl = $('game-over');
+const optionDialog = $('option-dialog');
+const previewBar = $('preview-bar');
 const COACH_SEARCH = { depth: 11, multipv: 5 };
 const THREAT_SEARCH = { depth: 10, multipv: 3 };
 const MOVE_SEARCH = { depth: 11, multipv: 1 };
@@ -127,6 +130,9 @@ let drawAsking = false;
 let drawNote = null;
 let lastBotOffer = null;
 let activeTab = 'coach';
+// A line from one of the coach's options played on the board; the game itself is not touched.
+let preview = null;
+let detailsOption = null;
 // Answer sections the player folded, by heading; they reopen with the next question.
 const closedSections = new Set();
 let toastFen = null;
@@ -151,7 +157,7 @@ const board = createBoard($('board'), {
 });
 
 function canPlayerMove() {
-  return viewPly === null && !whatIf && !botThinking && !loaded && !pending && !isOver() && chess.turn() === playerColor;
+  return viewPly === null && !whatIf && !preview && !botThinking && !loaded && !pending && !isOver() && chess.turn() === playerColor;
 }
 
 function isOver() {
@@ -270,7 +276,7 @@ async function botTurn() {
   const fen = chess.fen();
   let lines = null;
   try {
-    lines = await engine.analyse(fen, { depth: level.depth, multipv: level.multipv });
+    lines = await engine.analyse(fen, { depth: level.depth, multipv: searchLines(level, fen) });
   } catch {
     if (engineState === 'failed') {
       if (token === turnToken) {
@@ -288,7 +294,7 @@ async function botTurn() {
   noteEval(fen, lines);
   const history = chess.history({ verbose: true });
   const scores = recentScores(history, history.length, BOT_OFFER_PLIES);
-  const uci = lines ? pickMove(lines, legalUciMoves(chess), level) : fallbackMove(chess.fen());
+  const uci = lines ? pickMove(lines, legalUciMoves(chess), level, Math.random, inOpening(fen)) : fallbackMove(chess.fen());
   if (uci) moveSound(chess.move(fromUci(uci)));
   if (!isOver() && botOffersDraw(chess.fen(), scores, lastBotOffer)) {
     prompt = 'offer';
@@ -332,6 +338,7 @@ function resetGame(next, color, names = null) {
   chess = next;
   viewPly = null;
   loaded = names ? { names } : null;
+  preview = null;
   gameRecord = null;
   ended = null;
   prompt = null;
@@ -512,20 +519,98 @@ function thinkingCard() {
   return box;
 }
 
-function optionRow({ label, san, reason, move }, kind) {
-  const row = element('li', `option tone-${kind}`);
-  row.tabIndex = 0;
-  row.append(element('span', `option-chip tone-${label === 'Best' ? 'best' : kind}`, label), element('strong', 'option-move', san), element('span', 'option-reason', reason));
+// The opening the option's move enters, if the position after it has a name.
+function optionOpening(option) {
+  const after = lineMoves(option.fen, [option.line.move], 1)[0]?.after;
+  return after ? openingAt(openingTable(), after) : null;
+}
+
+function optionRow(option, kind) {
+  const { label, san, reason, move } = option;
+  const row = element('li', '');
+  const button = element('button', `option tone-${kind}`);
+  button.type = 'button';
+  button.title = 'See why';
+  const name = element('strong', 'option-move', san);
+  const opening = optionOpening(option);
+  if (opening) name.append(element('span', 'option-opening', ` \u00b7 ${opening.name}`));
+  button.append(element('span', `option-chip tone-${label === 'Best' ? 'best' : kind}`, label), name, element('span', 'option-why', 'Why? ›'), element('span', 'option-reason', reason));
+  button.addEventListener('click', () => openDetails(option));
   if (move) {
     const arrow = { from: move.slice(0, 2), to: move.slice(2, 4) };
-    const focus = () => board.focusArrow(arrow);
+    const focus = () => board.focusArrow(preview ? null : arrow);
     const blur = () => board.focusArrow(null);
-    row.addEventListener('mouseenter', focus);
-    row.addEventListener('focus', focus);
-    row.addEventListener('mouseleave', blur);
-    row.addEventListener('blur', blur);
+    button.addEventListener('mouseenter', focus);
+    button.addEventListener('focus', focus);
+    button.addEventListener('mouseleave', blur);
+    button.addEventListener('blur', blur);
   }
+  row.append(button);
   return row;
+}
+
+function openDetails(option) {
+  detailsOption = option;
+  const details = optionDetails(option);
+  const tone = option.label === 'Best' ? 'best' : option.label === 'Tempting mistake' ? 'mistake' : 'good';
+  $('option-title').textContent = option.san;
+  const nodes = [element('p', `option-verdict tone-${tone}`, details.verdict)];
+  const opening = optionOpening(option);
+  if (opening) {
+    nodes.push(element('h3', '', 'Opening'), element('p', 'option-opening-name', `${opening.name} (${opening.eco})`));
+    const note = openingNote(opening.name);
+    if (note) nodes.push(element('p', 'note', note));
+  }
+  if (details.does) nodes.push(element('h3', '', 'What it does'), element('p', '', details.does));
+  nodes.push(element('h3', '', 'What happens next'));
+  if (details.punish) nodes.push(element('p', 'option-punish', details.punish));
+  nodes.push(
+    details.moves.length
+      ? element('p', 'option-line', `The engine expects: ${lineText(details.moves)}`)
+      : element('p', 'note', 'The engine gave no line for this move.'),
+  );
+  $('option-body').replaceChildren(...nodes);
+  $('option-show').disabled = !details.moves.length || pending !== null;
+  optionDialog.showModal();
+}
+
+function startPreview(option) {
+  const moves = lineMoves(option.fen, option.line.pv);
+  if (!moves.length || pending) return;
+  preview = { fen: option.fen, san: option.san, moves, index: 1 };
+  update();
+  renderCoach();
+  $('preview-back').focus();
+}
+
+function stopPreview() {
+  if (!preview) return;
+  preview = null;
+  update();
+  renderCoach();
+}
+
+function previewArrows() {
+  const next = preview.moves[preview.index];
+  return next ? [{ from: next.from, to: next.to, color: 'blue' }] : [];
+}
+
+function renderPreview() {
+  previewBar.hidden = !preview;
+  if (!preview) return;
+  const step = preview.index ? `move ${preview.index} of ${preview.moves.length}` : 'before it starts';
+  $('preview-text').textContent = `Preview of the engine's line with ${preview.san}, ${step}. Your game is paused.`;
+}
+
+function previewBoard() {
+  const last = preview.moves[preview.index - 1];
+  const shown = new Chess(last?.after ?? preview.fen);
+  return {
+    board: shown.board(),
+    orientation,
+    lastMove: last ? { from: last.from, to: last.to } : null,
+    check: shown.inCheck() ? shown.findPiece({ type: 'k', color: shown.turn() })[0] : null,
+  };
 }
 
 // Each heading of the answer starts a section that can be folded; options become rows.
@@ -552,7 +637,7 @@ function answerSections(lines) {
     if (line.option) {
       if (!list) {
         list = element('ul', 'options');
-        body.append(list);
+        body.append(element('p', 'options-hint', "Click a move to see why it's rated this way."), list);
       }
       list.append(optionRow(line.option, line.kind));
     } else {
@@ -580,7 +665,11 @@ function summaryCard() {
   fact('Phase', gamePhase(shown.board(), shown.moveNumber()));
   fact('Material', lead === 0 ? 'Level' : lead > 0 ? `You are up ${lead}` : `You are down ${-lead}`);
   fact('Your moves', tally.length ? tallyText(tally) : 'None graded yet');
+  const opening = openingOf(openingTable(), history.slice(0, ply).map((m) => m.after));
+  if (opening) fact('Opening', opening.name);
   box.append(facts);
+  const note = opening && openingNote(opening.name);
+  if (note) box.append(element('p', 'opening-note', note));
   return box;
 }
 
@@ -588,12 +677,12 @@ function renderCoach() {
   coachToggle.checked = coachOn;
   $('coach-off').hidden = coachOn;
   whatIfButton.hidden = !coachOn;
-  whatIfButton.disabled = viewPly !== null || loaded !== null;
+  whatIfButton.disabled = viewPly !== null || loaded !== null || preview !== null;
   whatIfButton.setAttribute('aria-pressed', String(whatIf !== null));
   coachBody.hidden = !coachOn;
   renderEval();
   if (!coachOn) {
-    if (!demo) board.setArrows([]);
+    if (!demo) board.setArrows(preview ? previewArrows() : []);
     return;
   }
   const view = whatIf?.view ?? coachView;
@@ -635,7 +724,7 @@ function renderCoach() {
   }
   if (!whatIf) nodes.push(summaryCard());
   coachBody.replaceChildren(...nodes);
-  if (!demo) board.setArrows(arrows, view?.marks ?? []);
+  if (!demo) board.setArrows(preview ? previewArrows() : arrows, preview ? [] : (view?.marks ?? []));
 }
 
 // White's score for the position after ply moves, from any search of it, or from the verdict's line
@@ -764,24 +853,29 @@ function update() {
   const shown = pending?.after ?? positionAt(chess, ply);
   const last = pending?.move ?? history[ply - 1];
   if (!demo) {
-    board.update({
-      board: shown.board(),
-      orientation,
-      lastMove: last ? { from: last.from, to: last.to } : null,
-      check: shown.inCheck() ? shown.findPiece({ type: 'k', color: shown.turn() })[0] : null,
-    });
+    board.update(
+      preview
+        ? previewBoard()
+        : {
+            board: shown.board(),
+            orientation,
+            lastMove: last ? { from: last.from, to: last.to } : null,
+            check: shown.inCheck() ? shown.findPiece({ type: 'k', color: shown.turn() })[0] : null,
+          },
+    );
   }
   const note = viewPly === null ? [] : [Object.assign(document.createElement('span'), { className: 'review-note', textContent: reviewNote(history) })];
   statusEl.replaceChildren(liveStatus(), ...note);
   statusEl.classList.toggle('over', isOver());
   statusEl.classList.toggle('reviewing', viewPly !== null);
-  takeBackButton.disabled = loaded !== null || ended !== null || !history.some((m) => m.color === playerColor);
+  takeBackButton.disabled = loaded !== null || ended !== null || preview !== null || !history.some((m) => m.color === playerColor);
   offerButton.disabled = drawAsking || !canPlayerMove();
-  resignButton.disabled = loaded !== null || isOver();
+  resignButton.disabled = loaded !== null || isOver() || preview !== null;
   renderPrompt();
   reviewButton.disabled = !history.length;
-  $('nav-first').disabled = $('nav-back').disabled = ply === 0;
-  $('nav-forward').disabled = $('nav-last').disabled = viewPly === null;
+  $('nav-first').disabled = $('nav-back').disabled = preview ? preview.index === 0 : ply === 0;
+  $('nav-forward').disabled = $('nav-last').disabled = preview ? preview.index === preview.moves.length : viewPly === null;
+  renderPreview();
   renderMoves(ply, history.length);
   const captured = capturedPieces(pending ? [...history, pending.move] : history.slice(0, ply));
   const balance = materialBalance(shown.board());
@@ -913,6 +1007,7 @@ function saveCurrentGame() {
     color: playerColor,
     result,
     pgn: gamePgn(chess, headers),
+    opening: openingOf(openingTable(), chess.history({ verbose: true }).map((m) => m.after))?.name ?? null,
     counts: null,
     accuracy: null,
     categories: [],
@@ -935,6 +1030,7 @@ function leaveGame() {
   }
   cancelBot();
   cancelPending();
+  preview = null;
   coachToken++;
   verdictToken++;
   reportToken++;
@@ -1024,6 +1120,8 @@ function renderReport() {
   const nodes = [];
   if (reportProgress) nodes.push(paragraph({ text: reportProgress, kind: 'note' }));
   nodes.push(paragraph({ text: report.accuracy === null ? 'Accuracy: not known yet' : `Accuracy: ${report.accuracy}%`, kind: 'accuracy' }));
+  const opening = openingOf(openingTable(), chess.history({ verbose: true }).map((m) => m.after));
+  if (opening) nodes.push(paragraph({ text: `Opening: ${opening.name}`, kind: 'report-opening' }));
   const counts = element('div', 'report-counts');
   for (const label of LABELS) {
     const count = element('span', `count verdict-mark ${label.toLowerCase()}`, `${label} `);
@@ -1089,6 +1187,8 @@ function renderGames(confirmId = null, error = '') {
       element('span', '', resultFor(game.result, game.color)),
       element('span', 'game-accuracy', game.accuracy == null ? 'Not analysed' : `${game.accuracy}%`),
     );
+    const opening = game.opening ?? savedOpening(game);
+    if (opening) open.append(element('span', 'game-opening', opening));
     open.addEventListener('click', () => {
       const parsed = parsePgn(String(game.pgn ?? ''));
       if (parsed.error) {
@@ -1123,6 +1223,13 @@ function renderGames(confirmId = null, error = '') {
   }
   if (games.length) nodes.push(list);
   gamesBody.replaceChildren(...nodes);
+}
+
+// Games saved before opening names existed get theirs from the PGN, once the names are loaded.
+function savedOpening(game) {
+  if (!openingTable()) return null;
+  const parsed = parsePgn(String(game.pgn ?? ''));
+  return parsed.error ? null : (openingOf(openingTable(), parsed.chess.history({ verbose: true }).map((m) => m.after))?.name ?? null);
 }
 
 function selectTab(name) {
@@ -1239,7 +1346,7 @@ function openGames() {
 }
 
 function goTo(ply) {
-  if (pending) return;
+  if (pending || preview) return;
   const history = chess.history({ verbose: true });
   const from = viewPly ?? history.length;
   const to = ply ?? history.length;
@@ -1252,6 +1359,13 @@ function goTo(ply) {
 }
 
 function navigate(action) {
+  if (preview) {
+    const total = preview.moves.length;
+    preview.index = Math.max(0, Math.min(total, { first: 0, back: preview.index - 1, forward: preview.index + 1, last: total }[action]));
+    update();
+    board.setArrows(previewArrows());
+    return;
+  }
   goTo(navigatePly(action, viewPly, chess.history().length));
 }
 
@@ -1379,6 +1493,7 @@ $('import-form').addEventListener('submit', (e) => {
     color,
     result: gameResult(parsed.chess, parsed.headers),
     pgn: parsed.chess.pgn(),
+    opening: openingOf(openingTable(), parsed.chess.history({ verbose: true }).map((m) => m.after))?.name ?? null,
     counts: null,
     accuracy: null,
     categories: [],
@@ -1394,6 +1509,12 @@ $('my-games').addEventListener('click', openGames);
 // pagehide also fires when the tab closes or reloads; a page restored from the back/forward cache carries on with the same game id.
 window.addEventListener('pagehide', saveUnfinished);
 $('games-close').addEventListener('click', () => gamesDialog.close());
+$('option-close').addEventListener('click', () => optionDialog.close());
+$('option-show').addEventListener('click', () => {
+  optionDialog.close();
+  startPreview(detailsOption);
+});
+$('preview-back').addEventListener('click', stopPreview);
 $('level').addEventListener('change', update);
 for (const action of ['first', 'back', 'forward', 'last']) {
   $(`nav-${action}`).addEventListener('click', () => navigate(action));
@@ -1408,6 +1529,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && !gameOverEl.hidden) {
     dismissGameOver();
+    return;
+  }
+  if (e.key === 'Escape' && preview && !document.querySelector('dialog[open]')) {
+    stopPreview();
     return;
   }
   const action = NAV_KEYS[e.key];
@@ -1434,3 +1559,8 @@ update();
 renderCoach();
 startDemo();
 $('start-game').focus();
+loadOpenings().then(() => {
+  update();
+  renderCoach();
+  if (gamesDialog.open) renderGames();
+});
