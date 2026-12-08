@@ -29,6 +29,7 @@
   --arrow-green: rgba(22, 163, 74, 0.9);
   --mark-green: #15a34a;
   --arrow-orange: rgba(244, 114, 22, 0.92);
+  --arrow-best: rgba(20, 184, 166, 0.95);
   --best-ink: #2dd4bf;
   --good-ink: #4ade80;
   --inaccuracy-ink: #facc15;
@@ -591,6 +592,11 @@ button.chip[aria-pressed='true'] {
   background: var(--surface-flat);
 }
 
+/* Only the stacked layout, where the panel sits under the board, can expand it. */
+.coach-handle {
+  display: none;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -714,7 +720,7 @@ button.tool[aria-expanded='true'] {
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: 220px;
+  width: 240px;
   padding: 6px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -751,8 +757,17 @@ button.tool[aria-expanded='true'] {
   border-radius: var(--radius-sm);
 }
 
-.menu-switch:hover {
+.menu-switch:hover:not(:has(input:disabled)) {
   background: var(--raised);
+}
+
+.switch:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.switch input:disabled {
+  cursor: default;
 }
 
 .switch input {
@@ -1130,9 +1145,14 @@ button.tool[aria-expanded='true'] {
   list-style: none;
 }
 
+.option-item {
+  position: relative;
+}
+
 .option {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* The last column keeps room for the Why? button laid over the card. */
+  grid-template-columns: auto 1fr 44px;
   align-items: center;
   gap: 4px 10px;
   width: 100%;
@@ -1147,7 +1167,6 @@ button.tool[aria-expanded='true'] {
   transition: border-color 0.12s, background-color 0.12s, transform 0.12s, box-shadow 0.12s;
 }
 
-.option:hover:not(:disabled),
 .option:focus-visible {
   border-color: var(--line-strong);
   background: var(--raised);
@@ -1155,14 +1174,46 @@ button.tool[aria-expanded='true'] {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
-.option.tone-good:hover:not(:disabled),
 .option.tone-good:focus-visible {
   border-color: var(--good-ink);
 }
 
-.option.tone-mistake:hover:not(:disabled),
 .option.tone-mistake:focus-visible {
   border-color: var(--mistake-ink);
+}
+
+/* Hover only where there is a pointer that hovers, so a tapped card does not keep a hover look. */
+@media (hover: hover) {
+  .option-item:hover .option:not(:disabled) {
+    border-color: var(--line-strong);
+    background: var(--raised);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  }
+
+  .option-item:hover .option.tone-good:not(:disabled) {
+    border-color: var(--good-ink);
+  }
+
+  .option-item:hover .option.tone-mistake:not(:disabled) {
+    border-color: var(--mistake-ink);
+  }
+
+  .option-item:hover .option-why {
+    transform: translateY(-1px);
+  }
+}
+
+.option:active:not(:disabled) {
+  background: var(--raised);
+  transform: none;
+}
+
+.option[aria-pressed='true'],
+.option[aria-pressed='true']:active:not(:disabled) {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .option-chip {
@@ -1196,16 +1247,39 @@ button.tool[aria-expanded='true'] {
 }
 
 .option-why {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
   color: var(--accent);
+  background: transparent;
+  transition: color 0.12s, background-color 0.12s, transform 0.12s;
 }
 
-.option:hover:not(:disabled) .option-why,
-.option:focus-visible .option-why {
+.option:focus-visible + .option-why {
   color: var(--accent-hover);
   text-decoration: underline;
+}
+
+.option-why:hover:not(:disabled) {
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .option-item:hover .option-why {
+    color: var(--accent-hover);
+    text-decoration: underline;
+  }
+}
+
+.option-why:active:not(:disabled) {
+  background: var(--accent-soft);
 }
 
 .options-hint {
@@ -1464,6 +1538,10 @@ button.tool[aria-expanded='true'] {
 
 .arrow.orange {
   fill: var(--arrow-orange);
+}
+
+.arrow.best {
+  fill: var(--arrow-best);
 }
 
 .arrow {
@@ -3844,8 +3922,9 @@ button.fb-option.tile {
     flex: 1 1 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
     grid-template-areas:
+      'handle handle'
       'tabs tools'
       'prompt prompt'
       'preview preview'
@@ -3854,6 +3933,62 @@ button.fb-option.tile {
       'nav nav';
     width: var(--board-size);
     min-height: 0;
+    transition: margin-top 0.2s ease, background-color 0.2s, box-shadow 0.2s;
+  }
+
+  /* Grows upward over the board, which stays in place; main.js sets the lift from the panel's measured height. */
+  .panel.expanded {
+    z-index: 20;
+    margin-top: calc(-1 * var(--coach-lift, 0px));
+    background: var(--panel);
+    box-shadow: 0 -12px 32px rgba(2, 6, 23, 0.55);
+  }
+
+  .coach-handle {
+    grid-area: handle;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: none;
+    touch-action: none;
+  }
+
+  /* The row is 24px; the tap area reaches up over the gap to 40px. */
+  .coach-handle::before {
+    content: '';
+    position: absolute;
+    inset: -16px 0 0;
+  }
+
+  .coach-handle::after {
+    content: '';
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--line-strong);
+    transition: background-color 0.2s;
+  }
+
+  .coach-handle:hover:not(:disabled) {
+    background: none;
+  }
+
+  .coach-handle:hover:not(:disabled)::after {
+    background: var(--faint);
+  }
+
+  .coach-handle:active:not(:disabled)::after,
+  .panel.expanded .coach-handle::after {
+    background: var(--accent);
+  }
+
+  .coach-handle:focus-visible {
+    outline-offset: -2px;
   }
 
   .panel > .tabs {
@@ -3896,6 +4031,12 @@ button.fb-option.tile {
   .menu {
     top: auto;
     bottom: calc(100% + 6px);
+  }
+
+  /* Expanded, the toolbar is near the top of the screen, so the menu opens downward. */
+  .panel.expanded .menu {
+    top: calc(100% + 6px);
+    bottom: auto;
   }
 
   .tool[data-tip]::after {
@@ -4409,7 +4550,9 @@ button.fb-option.tile {
   .bot-face,
   .bot-check,
   .segment > span,
-  .game-row {
+  .game-row,
+  .panel,
+  .coach-handle::after {
     transition: none;
   }
 
@@ -4420,7 +4563,8 @@ button.fb-option.tile {
     animation: none;
   }
 
-  .option:hover:not(:disabled),
+  .option-item:hover .option:not(:disabled),
+  .option-item:hover .option-why,
   .option:focus-visible {
     transform: none;
   }

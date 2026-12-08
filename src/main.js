@@ -32,6 +32,7 @@ const statusEl = $('status');
 const movesEl = $('moves');
 const soundButton = $('sound');
 const coachToggle = $('coach-on');
+const answersToggle = $('answers-on');
 const whatIfButton = $('what-if');
 const coachBody = $('coach-body');
 const topBar = $('bar-top');
@@ -56,6 +57,12 @@ const resignDialog = $('resign-dialog');
 const feedbackDialog = $('feedback-dialog');
 const howSteps = document.querySelector('.how-steps');
 const previewBar = $('preview-bar');
+const panelEl = document.querySelector('.panel');
+const coachHandle = $('coach-handle');
+// Matches the CSS rules that stack the panel under the board.
+const stackedLayout = window.matchMedia('(max-width: 699px), (max-width: 1099px) and (max-aspect-ratio: 23/20)');
+// Without hover a tap on a move card picks its arrow; only Why? opens the details.
+const hoverless = window.matchMedia('(hover: none)');
 const COACH_SEARCH = { depth: 11, multipv: 5 };
 const THREAT_SEARCH = { depth: 10, multipv: 3 };
 const MOVE_SEARCH = { depth: 11, multipv: 1 };
@@ -119,6 +126,7 @@ let botThinking = false;
 let turnToken = 0;
 let soundOn = readSetting('sound') !== 'off';
 let coachOn = readSetting('coach') !== 'off';
+let answersOn = readSetting('answers') === 'on';
 let warnOn = readSetting('warning') !== 'off';
 let evalOn = readSetting('evalbar') !== 'off';
 let coachToken = 0;
@@ -152,6 +160,8 @@ let activeTab = 'coach';
 // A line from one of the coach's options played on the board; the game itself is not touched.
 let preview = null;
 let detailsOption = null;
+// The move card picked by a tap on touch screens: { key, arrow }.
+let picked = null;
 // The guided review steps through every move, or with mistakes set only through the player's key moments.
 let guide = null;
 // One of the player's mistakes tried again from the position before it; the game itself is not touched.
@@ -188,7 +198,10 @@ let heroShows = null;
 const board = createBoard($('board'), {
   getMoves: (square) => (retryOpen() ? new Chess(retry.fen).moves({ square, verbose: true }) : canPlayerMove() ? chess.moves({ square, verbose: true }) : []),
   onMove: playerMove,
-  onSquareClick: whatIfClick,
+  onSquareClick: (square) => {
+    unpick();
+    return whatIfClick(square);
+  },
 });
 
 function canPlayerMove() {
@@ -344,6 +357,7 @@ async function botTurn() {
     lastBotOffer = movesPlayed(chess.fen());
   }
   botThinking = false;
+  setCoachExpanded(false);
   update();
   // A reviewing player keeps the coach for the position they are looking at; it refreshes when they return.
   if (viewPly === null) refreshCoach();
@@ -376,6 +390,7 @@ function newGame() {
 
 // names is set for a game loaded for review only.
 function resetGame(next, color, names = null) {
+  setCoachExpanded(false);
   cancelBot();
   cancelPending();
   playerColor = color;
@@ -417,7 +432,7 @@ async function refreshCoach() {
   const cancelled = () => token !== coachToken;
   if (coachJob !== null && !botThinking && verdictJob === null && reportJob === null && !pending && !retry?.checking) engine.stop();
   whatIf = null;
-  revealed = false;
+  revealed = answersOn;
   closedSections.clear();
   const history = chess.history({ verbose: true });
   const ply = viewPly ?? history.length;
@@ -580,26 +595,55 @@ function optionOpening(option) {
 
 function optionRow(option, kind) {
   const { label, san, reason, move } = option;
-  const row = element('li', '');
+  const row = element('li', 'option-item');
   const button = element('button', `option tone-${kind}`);
   button.type = 'button';
   button.title = 'See why';
   const name = element('strong', 'option-move', san);
   const opening = optionOpening(option);
   if (opening) name.append(element('span', 'option-opening', ` \u00b7 ${opening.name}`));
-  button.append(element('span', `option-chip tone-${label === 'Best' ? 'best' : kind}`, label), name, element('span', 'option-why', 'Why? ›'), element('span', 'option-reason', reason));
-  button.addEventListener('click', () => openDetails(option));
+  button.append(element('span', `option-chip tone-${label === 'Best' ? 'best' : kind}`, label), name, element('span', 'option-reason', reason));
+  // A sibling of the card, since a button cannot hold another button.
+  const why = element('button', 'option-why', 'Why? ›');
+  why.type = 'button';
+  why.setAttribute('aria-label', `Why ${san}?`);
+  why.addEventListener('click', () => openDetails(option));
+  const key = move && `${option.fen} ${move}`;
+  const touch = hoverless.matches;
+  if (touch && move) {
+    button.dataset.key = key;
+    button.setAttribute('aria-pressed', String(picked?.key === key));
+  }
+  // With hover the whole card opens the details, so Why? would only add a second tab stop.
+  if (!touch) why.tabIndex = -1;
+  const arrow = move && { from: move.slice(0, 2), to: move.slice(2, 4) };
+  button.addEventListener('click', () => {
+    if (!hoverless.matches || !move) openDetails(option);
+    else if (!preview) pick(picked?.key === key ? null : { key, arrow });
+  });
   if (move) {
-    const arrow = { from: move.slice(0, 2), to: move.slice(2, 4) };
-    const focus = () => board.focusArrow(preview ? null : arrow);
-    const blur = () => board.focusArrow(null);
-    button.addEventListener('mouseenter', focus);
+    // Touch browsers fire these on a tap too; there the picked card owns the focus.
+    const focus = () => hoverless.matches || board.focusArrow(preview ? null : arrow);
+    const blur = () => hoverless.matches || board.focusArrow(null);
+    row.addEventListener('mouseenter', focus);
     button.addEventListener('focus', focus);
-    button.addEventListener('mouseleave', blur);
+    row.addEventListener('mouseleave', blur);
     button.addEventListener('blur', blur);
   }
-  row.append(button);
+  row.append(button, why);
   return row;
+}
+
+function pick(next) {
+  picked = next;
+  for (const card of coachBody.querySelectorAll('.option[aria-pressed]')) card.setAttribute('aria-pressed', String(card.dataset.key === next?.key));
+  board.focusArrow(next?.arrow ?? null);
+  // The expanded coach covers the board, where the picked arrow is.
+  if (next) setCoachExpanded(false);
+}
+
+function unpick() {
+  if (picked) pick(null);
 }
 
 function openDetails(option) {
@@ -677,9 +721,13 @@ function retryBoard() {
 }
 
 function drawArrows() {
+  if (preview || retry || (guide && activeTab === 'review')) unpick();
   if (preview) board.setArrows(previewArrows());
   else if (retry || (guide && activeTab === 'review')) board.setArrows(reviewMarks.arrows, reviewMarks.marks);
-  else board.setArrows(coachArrows.arrows, coachArrows.marks);
+  else {
+    board.setArrows(coachArrows.arrows, coachArrows.marks);
+    if (picked) board.focusArrow(picked.arrow);
+  }
 }
 
 // Each heading of the answer starts a section that can be folded; options become rows.
@@ -706,7 +754,8 @@ function answerSections(lines) {
     if (line.option) {
       if (!list) {
         list = element('ul', 'options');
-        body.append(element('p', 'options-hint', "Click a move to see why it's rated this way."), list);
+        const hint = hoverless.matches ? 'Tap a move to show it on the board. Tap Why? to see why.' : "Click a move to see why it's rated this way.";
+        body.append(element('p', 'options-hint', hint), list);
       }
       list.append(optionRow(line.option, line.kind));
     } else {
@@ -744,6 +793,8 @@ function summaryCard() {
 
 function renderCoach() {
   coachToggle.checked = coachOn;
+  answersToggle.checked = answersOn;
+  answersToggle.disabled = !coachOn;
   $('coach-off').hidden = coachOn;
   whatIfButton.hidden = !coachOn;
   whatIfButton.disabled = viewPly !== null || loaded !== null || preview !== null || retry !== null;
@@ -751,6 +802,7 @@ function renderCoach() {
   coachBody.hidden = !coachOn;
   renderEval();
   if (!coachOn) {
+    picked = null;
     coachArrows = { arrows: [], marks: [] };
     drawArrows();
     return;
@@ -794,6 +846,8 @@ function renderCoach() {
   }
   if (!whatIf) nodes.push(summaryCard());
   coachBody.replaceChildren(...nodes);
+  // A new position, or leaving the answer, drops the picked card.
+  if (!coachBody.querySelector('.option[aria-pressed="true"]')) picked = null;
   coachArrows = { arrows, marks: view?.marks ?? [] };
   drawArrows();
 }
@@ -1015,6 +1069,8 @@ function overHeadline() {
 
 function renderGameOver() {
   const show = isOver() && viewPly === null && !loaded && !overDismissed && homeEl.hidden;
+  // The box sits on the board, so a panel expanded over it (say before resigning) folds away.
+  if (show && gameOverEl.hidden) setCoachExpanded(false);
   gameOverEl.hidden = !show;
   if (!show) return;
   $('game-over-title').textContent = overHeadline();
@@ -1758,6 +1814,24 @@ function selectTab(name) {
   drawArrows();
 }
 
+// The expanded panel covers about this share of the screen, leaving at least BOARD_PEEK px of the board column in sight.
+const EXPANDED_SHARE = 0.75;
+const BOARD_PEEK = 96;
+const SWIPE_MIN = 40;
+
+function setCoachExpanded(open) {
+  const on = open && stackedLayout.matches && !gameView.hidden;
+  if (on && !panelEl.classList.contains('expanded')) {
+    const panel = panelEl.getBoundingClientRect();
+    const room = panel.top - panelEl.previousElementSibling.getBoundingClientRect().top - BOARD_PEEK;
+    const lift = Math.max(0, Math.min(Math.round(window.innerHeight * EXPANDED_SHARE - panel.height), room));
+    panelEl.style.setProperty('--coach-lift', `${lift}px`);
+  }
+  panelEl.classList.toggle('expanded', on);
+  coachHandle.setAttribute('aria-expanded', String(on));
+  coachHandle.setAttribute('aria-label', on ? 'Collapse coach' : 'Expand coach');
+}
+
 function setMenu(open) {
   moreMenu.hidden = !open;
   moreButton.setAttribute('aria-expanded', String(open));
@@ -1894,6 +1968,7 @@ function setNav(screen) {
 
 function showHome(focus = true) {
   setMenu(false);
+  setCoachExpanded(false);
   showGamesSection(false);
   renderHome();
   gameView.hidden = true;
@@ -2288,6 +2363,13 @@ coachToggle.addEventListener('change', () => {
   update();
   refreshCoach();
 });
+answersToggle.addEventListener('change', () => {
+  answersOn = answersToggle.checked;
+  writeSetting('answers', answersOn ? 'on' : 'off');
+  if (!answersOn) return;
+  revealed = true;
+  renderCoach();
+});
 whatIfButton.addEventListener('click', () => {
   if (viewPly !== null) return;
   whatIf = whatIf ? null : { from: null, view: whatIfReport(chess.fen(), null) };
@@ -2377,6 +2459,34 @@ $('import-form').addEventListener('submit', (e) => {
 // pagehide also fires when the tab closes or reloads; a page restored from the back/forward cache carries on with the same game id.
 window.addEventListener('pagehide', saveUnfinished);
 // Back from the game returns to Home instead of leaving the site.
+coachHandle.addEventListener('click', () => setCoachExpanded(!panelEl.classList.contains('expanded')));
+let handleTouchY = null;
+coachHandle.addEventListener('touchstart', (e) => (handleTouchY = e.touches[0].clientY), { passive: true });
+coachHandle.addEventListener('touchend', (e) => {
+  if (handleTouchY === null) return;
+  const moved = e.changedTouches[0].clientY - handleTouchY;
+  handleTouchY = null;
+  if (Math.abs(moved) <= SWIPE_MIN) return;
+  // Stops the click that would toggle the panel straight back.
+  e.preventDefault();
+  setCoachExpanded(moved < 0);
+});
+// The board's top stays in sight but is not playable while the panel covers the rest; a tap there collapses it.
+panelEl.previousElementSibling.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!panelEl.classList.contains('expanded')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCoachExpanded(false);
+  },
+  true,
+);
+stackedLayout.addEventListener('change', () => setCoachExpanded(false));
+hoverless.addEventListener('change', () => {
+  picked = null;
+  renderCoach();
+});
 window.addEventListener('popstate', () => {
   if (!gameView.hidden) leaveGame();
 });
@@ -2395,6 +2505,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !moreMenu.hidden) {
     setMenu(false);
     moreButton.focus();
+    return;
+  }
+  if (e.key === 'Escape' && panelEl.classList.contains('expanded') && !document.querySelector('dialog[open]')) {
+    setCoachExpanded(false);
     return;
   }
   if (e.key === 'Escape' && !gameOverEl.hidden) {

@@ -4,6 +4,9 @@ import { pieceUrl } from './pieces.js';
 const FILES = 'abcdefgh';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAG_THRESHOLD = 4;
+// Half widths and head length in squares.
+const ARROW = { shaft: 0.07, head: 0.2, length: 0.34 };
+const BEST_ARROW = { shaft: 0.105, head: 0.27, length: 0.42 };
 
 export function pieceImage(piece) {
   return Object.assign(document.createElement('img'), { className: 'piece', src: pieceUrl(piece), alt: '', draggable: false });
@@ -67,12 +70,15 @@ export function createBoard(root, { getMoves, onMove, onSquareClick }) {
       const [cx, cy] = center(square);
       overlay.append(svg('circle', { class: `mark ${color}`, cx, cy, r: 0.44 }));
     }
-    for (const { from, to, color } of arrows) {
+    // The best arrow is drawn last so arrows sharing its piece do not cover it.
+    const ordered = [...arrows.filter((a) => a.color !== 'best'), ...arrows.filter((a) => a.color === 'best')];
+    for (const { from, to, color } of ordered) {
       const [x1, y1] = center(from);
       const [x2, y2] = center(to);
+      const { shaft, head, length } = color === 'best' ? BEST_ARROW : ARROW;
       const tip = Math.hypot(x2 - x1, y2 - y1) - 0.2;
-      const neck = tip - 0.34;
-      const points = [[0.2, -0.07], [neck, -0.07], [neck, -0.2], [tip, 0], [neck, 0.2], [neck, 0.07], [0.2, 0.07]];
+      const neck = tip - length;
+      const points = [[0.2, -shaft], [neck, -shaft], [neck, -head], [tip, 0], [neck, head], [neck, shaft], [0.2, shaft]];
       const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
       const dim = focused && !(focused.from === from && focused.to === to);
       overlay.append(

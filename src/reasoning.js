@@ -570,7 +570,7 @@ export function tutorReport(move, analysis) {
   const add = (uci, color) => {
     if (!arrows.some((a) => a.from === uci.slice(0, 2) && a.to === uci.slice(2, 4))) arrows.push({ from: uci.slice(0, 2), to: uci.slice(2, 4), color });
   };
-  for (const o of good) add(o.move, 'green');
+  good.forEach((o, i) => add(o.move, i === 0 ? 'best' : 'green'));
   for (const m of mistakes) if (m.kind !== 'ignore') add(m.move, 'orange');
   return { ...view, answer: { lines: answer, arrows } };
 }

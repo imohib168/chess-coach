@@ -95,10 +95,10 @@ describe('the example position after 8...g5', () => {
     expect(answer).toContain('Tempting mistake: Ignoring it (for example Kh1). Their pawn takes your bishop on f4, and you lose 2 points.');
   });
 
-  it('ends with the matching lesson and draws good and tempting moves', () => {
+  it('ends with the matching lesson and draws the best, good and tempting moves', () => {
     expect(answer.at(-1)).toBe(LESSONS.safeSquareThreat);
     expect(report.answer.arrows).toEqual([
-      { from: 'f4', to: 'e3', color: 'green' },
+      { from: 'f4', to: 'e3', color: 'best' },
       { from: 'f4', to: 'e5', color: 'green' },
       { from: 'f4', to: 'd2', color: 'green' },
       { from: 'f4', to: 'c7', color: 'orange' },
