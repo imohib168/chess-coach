@@ -66,4 +66,13 @@ describe('openingNote', () => {
     expect(openingNote('Amar Opening')).toBeNull();
     expect(openingNote(null)).toBeNull();
   });
+
+  it('explains every opening in one or two short sentences without notation or squares', () => {
+    for (const note of Object.values(OPENING_NOTES)) {
+      expect(note, note).not.toMatch(/\b[KQRBN]?[a-h][1-8]\b|O-O/);
+      const sentences = note.split(/(?<=\.)\s+/);
+      expect(sentences.length, note).toBeLessThanOrEqual(2);
+      for (const s of sentences) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(22);
+    }
+  });
 });

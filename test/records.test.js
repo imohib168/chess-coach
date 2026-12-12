@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { dateGroup, finishedGames, gameStatus, levelIdOf, liveRecord, moveNumber, opponentName, resignChanges, resignedResult, restoreGame, resumableGame } from '../src/records.js';
+import { closeChanges, dateGroup, finishedGames, gameStatus, isSelfPlay, levelIdOf, liveRecord, moveNumber, opponentName, resignChanges, resignedResult, restoreGame, resumableGame, statGames } from '../src/records.js';
+import { progressStats } from '../src/stats.js';
 import { parsePgn } from '../src/pgn.js';
 
 const played = (moves) => {
@@ -141,5 +142,51 @@ describe('display helpers', () => {
     expect(dateGroup(new Date(2025, 11, 3, 17, 30).toISOString(), now, 'en-US')).toEqual({ group: 'Earlier', label: 'Dec 3, 2025' });
     expect(dateGroup(new Date(2026, 11, 9, 8, 0).toISOString(), now, 'en-US').group).toBe('Today');
     expect(dateGroup('not a date', now)).toEqual({ group: 'Earlier', label: '' });
+  });
+});
+
+describe('self-play records', () => {
+  const selfRecord = (extra = {}) =>
+    liveRecord({ chess: played(['e4', 'e5', 'Nf3']), color: 'w', levelId: '600', result: '*', id: 's1', date: '2026-12-10T10:00:00.000Z', opening: null, day: '2026.12.10', selfPlay: true, ...extra });
+
+  it('is tagged Self-play without a level and names the other side Yourself', () => {
+    const record = selfRecord();
+    expect(record).toMatchObject({ source: 'Self-play', opponent: 'Yourself', color: 'w', result: '*' });
+    expect(record).not.toHaveProperty('level');
+    expect(record).not.toHaveProperty('ended');
+    expect(record.pgn).toContain('[White "You"]');
+    expect(record.pgn).toContain('[Black "Yourself"]');
+    expect(isSelfPlay(record)).toBe(true);
+    expect(isSelfPlay(oldRecord(1))).toBe(false);
+    expect(opponentName(record)).toBe('Yourself');
+    expect(levelIdOf(record)).toBeNull();
+  });
+
+  it('restores as self-play with a real fallback level', () => {
+    const restored = restoreGame(selfRecord(), 'self');
+    expect(restored.selfPlay).toBe(true);
+    expect(restored.levelId).toBe('400');
+    expect(restored.chess.history()).toEqual(['e4', 'e5', 'Nf3']);
+    expect(restoreGame(oldRecord(1), 'self')).toMatchObject({ selfPlay: false, levelId: '400' });
+  });
+
+  it('is the resumable game while unfinished, and not once ended', () => {
+    expect(resumableGame([selfRecord(), oldRecord(1)]).id).toBe('s1');
+    const ended = selfRecord({ ended: true });
+    expect(ended).toMatchObject({ result: '*', ended: true });
+    expect(resumableGame([ended, oldRecord(1)])).toBeNull();
+    expect(gameStatus(ended, null)).toBe('Unfinished');
+  });
+
+  it('ends instead of resigning when a new game replaces it', () => {
+    expect(closeChanges(selfRecord())).toEqual({ ended: true });
+    expect(closeChanges(oldRecord(1)).result).toBe('0-1');
+  });
+
+  it('is left out of the progress numbers', () => {
+    const won = selfRecord({ result: '1-0', id: 's2' });
+    const games = [{ ...won, accuracy: 40, categories: ['Bad trade'] }, oldRecord(2, { result: '0-1', accuracy: 70 }), imported(3)];
+    expect(statGames(games).map((g) => g.id)).toEqual(['old2', 'imp3']);
+    expect(progressStats(statGames(games))).toMatchObject({ played: 2, recent: ['Lost'], accuracy: 70, common: null });
   });
 });

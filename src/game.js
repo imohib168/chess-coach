@@ -68,6 +68,14 @@ export function positionAt(chess, ply) {
   return new Chess(ply === 0 ? history[0].before : history[ply - 1].after);
 }
 
+// A new game with the first ply moves of chess as its history, from the same starting position.
+export function gameUntil(chess, ply) {
+  const history = chess.history({ verbose: true });
+  const next = history.length ? new Chess(history[0].before) : new Chess(chess.fen());
+  for (const move of history.slice(0, ply)) next.move(move.san);
+  return next;
+}
+
 export const LINE_PLIES = 6;
 
 // The moves of an engine line from fen, stopping at the first one that is not legal.

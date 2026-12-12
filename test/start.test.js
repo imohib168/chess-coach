@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
 import { LEVELS } from '../src/bot.js';
-import { BOT_PERSONAS, OPERA_GAME, botPersona, gameFrames, startButtonText } from '../src/start.js';
+import { BOT_PERSONAS, OPERA_GAME, SELF_PLAY, botPersona, gameFrames, startButtonText } from '../src/start.js';
 
 describe('botPersona', () => {
   it('has a character for every level', () => {
@@ -33,6 +33,12 @@ describe('startButtonText', () => {
     expect(startButtonText('b', '1200')).toBe('Play as Black vs Kestrel (~1200)');
     expect(startButtonText('random', '400')).toBe('Play a random colour vs Pip (~400)');
     expect(startButtonText('w', 'full')).toBe('Play as White vs The Engine (Full strength)');
+  });
+
+  it('names the coached colour for self-play', () => {
+    expect(startButtonText('w', SELF_PLAY)).toBe('Play both sides as White');
+    expect(startButtonText('b', SELF_PLAY)).toBe('Play both sides as Black');
+    expect(startButtonText('random', SELF_PLAY)).toBe('Play both sides, random colour');
   });
 });
 

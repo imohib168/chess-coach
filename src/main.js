@@ -5,7 +5,7 @@ import { createEngine } from './engine.js';
 import { LEVELS, fallbackMove, inOpening, levelById, lineValue, pickMove, searchLines } from './bot.js';
 import { nullMoveFen, whatIfReport } from './coach.js';
 import { BOT_OFFER_PLIES, DRAWN_PLIES, botOffersDraw, drawOfferReply, fiftyMoveNote, isDrawnPosition, makesThreefold, movesPlayed } from './draws.js';
-import { fromUci, gameOverText, legalUciMoves, lineMoves, lineText, movePairs, navigatePly, positionAt, reviewPly, takeBack, toUci } from './game.js';
+import { fromUci, gameOverText, gameUntil, legalUciMoves, lineMoves, lineText, movePairs, navigatePly, positionAt, reviewPly, takeBack, toUci } from './game.js';
 import { mistakeCandidates, optionDetails, tutorReport, verdictReport } from './reasoning.js';
 import { bookPlies, loadOpenings, openingAt, openingNote, openingOf, openingTable } from './openings.js';
 import { capturedPieces, materialBalance } from './material.js';
@@ -17,8 +17,8 @@ import { evalDisplay } from './evalbar.js';
 import { GRAPH, drawGraph, plyAt } from './evalgraph.js';
 import { gamePhase, phaseOf, phaseStats, phaseText, progressStats, tallyText, verdictTally } from './stats.js';
 import { reducedMotion } from './anim.js';
-import { OPERA_GAME, botPersona, gameFrames, startButtonText } from './start.js';
-import { dateGroup, finishedGames, levelIdOf, liveRecord, moveNumber, opponentName, resignChanges, restoreGame, resumableGame } from './records.js';
+import { OPERA_GAME, SELF_PERSONA, SELF_PLAY, botPersona, gameFrames, startButtonText } from './start.js';
+import { closeChanges, dateGroup, finishedGames, isSelfPlay, levelIdOf, liveRecord, moveNumber, opponentName, restoreGame, resumableGame, statGames } from './records.js';
 import { NOTE_MAX, QUESTIONS } from './feedback.js';
 import { version } from '../package.json';
 
@@ -71,6 +71,7 @@ const CHECK_TIMEOUT = 3000;
 const CHECKING_DELAY = 150;
 const VERDICT_MARKS = { Best: '!', Good: '\u2713', Inaccuracy: '?!', Mistake: '?', Blunder: '??' };
 const OWN_MOVE_VIEW = { lines: [{ text: 'This was your move. Step forward to see their reply.', kind: 'note' }], arrows: [], marks: [] };
+const COLOR_NAMES = { w: 'White', b: 'Black' };
 const NAV_KEYS = { ArrowLeft: 'back', ArrowRight: 'forward', ArrowUp: 'first', Home: 'first', ArrowDown: 'last', End: 'last' };
 const TAB_PANELS = { coach: 'panel-coach', moves: 'panel-moves', review: 'report' };
 const VERDICT_ICONS = { Best: '\u2605', Good: '\u2713', Inaccuracy: '?!', Mistake: '?', Blunder: '??' };
@@ -93,11 +94,11 @@ const DEMO_HOLD = 3;
 const personAvatar = topBar.querySelector('.avatar').innerHTML;
 
 const savedLevel = levelById(readSetting('level')).id;
-for (const level of LEVELS) {
-  const persona = botPersona(level.id);
-  const label = Object.assign(document.createElement('label'), { className: 'bot-card' });
-  label.innerHTML = `<input type="radio" name="level" value="${level.id}" /><span class="bot-face"><svg class="bot-avatar" viewBox="0 0 48 48" aria-hidden="true">${persona.avatar}</svg><span class="bot-head"><span class="bot-name">${persona.name}</span><span class="level-pill">${persona.label}</span></span><span class="bot-style">${persona.style}</span><svg class="bot-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg></span>`;
-  label.querySelector('input').checked = level.id === savedLevel;
+const savedChoice = readSetting('level') === SELF_PLAY ? SELF_PLAY : savedLevel;
+for (const [value, persona] of [...LEVELS.map((level) => [level.id, botPersona(level.id)]), [SELF_PLAY, SELF_PERSONA]]) {
+  const label = Object.assign(document.createElement('label'), { className: value === SELF_PLAY ? 'bot-card self' : 'bot-card' });
+  label.innerHTML = `<input type="radio" name="level" value="${value}" /><span class="bot-face"><svg class="bot-avatar" viewBox="0 0 48 48" aria-hidden="true">${persona.avatar}</svg><span class="bot-head"><span class="bot-name">${persona.name}</span><span class="level-pill">${persona.label}</span></span><span class="bot-style">${persona.style}</span><svg class="bot-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg></span>`;
+  label.querySelector('input').checked = value === savedChoice;
   $('level').append(label);
 }
 for (const img of document.querySelectorAll('img[data-piece]')) img.src = pieceUrl({ color: img.dataset.piece[0], type: img.dataset.piece[1] });
@@ -121,6 +122,10 @@ engine.ready.then(
 let chess = new Chess();
 let playerColor = 'w';
 let gameLevel = savedLevel;
+// Set for a game where the player moves both sides; the coach still follows playerColor.
+let selfPlay = false;
+// Plies a game played from a reviewed position started with, which do not make it worth saving on their own.
+let startPly = 0;
 let orientation = 'w';
 let botThinking = false;
 let turnToken = 0;
@@ -176,6 +181,7 @@ let toastTimer = null;
 let overDismissed = false;
 let demoTimer = null;
 let unfinishedGame = null;
+let unfinishedNext = null;
 let importTimer = null;
 const feedbackAnswers = {};
 let feedbackSending = false;
@@ -205,7 +211,7 @@ const board = createBoard($('board'), {
 });
 
 function canPlayerMove() {
-  return viewPly === null && !whatIf && !preview && !retry && !botThinking && !loaded && !pending && !isOver() && chess.turn() === playerColor;
+  return viewPly === null && !whatIf && !preview && !retry && !botThinking && !loaded && !pending && !isOver() && (selfPlay || chess.turn() === playerColor);
 }
 
 function retryOpen() {
@@ -245,7 +251,7 @@ async function playerMove(move) {
     update();
     return;
   }
-  if (warnOn && engineState === 'ready') {
+  if (warnOn && engineState === 'ready' && tried.color === playerColor) {
     const token = ++checkToken;
     pending = { move: tried, after, slow: false, text: null };
     update();
@@ -313,14 +319,15 @@ function commitMove(move) {
   update();
   refreshCoach();
   botTurn();
-  refreshVerdict();
+  // In self-play a move of the other side would cancel the verdict still being worked out for the player's move.
+  if (result.color === playerColor) refreshVerdict();
   gameEnded();
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function botTurn() {
-  if (loaded || isOver() || chess.turn() === playerColor) return;
+  if (loaded || selfPlay || isOver() || chess.turn() === playerColor) return;
   const token = ++turnToken;
   botThinking = true;
   update();
@@ -383,8 +390,10 @@ function cancelBot() {
 function newGame() {
   const choice = chosen('color');
   writeSetting('color', choice);
-  gameLevel = chosen('level');
-  writeSetting('level', gameLevel);
+  const level = chosen('level');
+  writeSetting('level', level);
+  selfPlay = level === SELF_PLAY;
+  if (!selfPlay) gameLevel = level;
   resetGame(new Chess(), choice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : choice);
 }
 
@@ -403,6 +412,7 @@ function resetGame(next, color, names = null) {
   retry = null;
   retryToken++;
   gameRecord = null;
+  startPly = 0;
   ended = null;
   prompt = null;
   drawNote = null;
@@ -654,18 +664,27 @@ function openDetails(option) {
   const nodes = [element('p', `option-verdict tone-${tone}`, details.verdict)];
   const opening = optionOpening(option);
   if (opening) {
-    nodes.push(element('h3', '', 'Opening'), element('p', 'option-opening-name', `${opening.name} (${opening.eco})`));
+    nodes.push(element('h3', '', 'Opening'), element('p', 'option-opening-name', opening.name));
     const note = openingNote(opening.name);
     if (note) nodes.push(element('p', 'note', note));
   }
-  if (details.does) nodes.push(element('h3', '', 'What it does'), element('p', '', details.does));
-  nodes.push(element('h3', '', 'What happens next'));
-  if (details.punish) nodes.push(element('p', 'option-punish', details.punish));
-  nodes.push(
-    details.moves.length
-      ? element('p', 'option-line', `The engine expects: ${lineText(details.moves)}`)
-      : element('p', 'note', 'The engine gave no line for this move.'),
-  );
+  const why = option.label === 'Tempting mistake' ? 'tempting' : option.label === 'Also fine' ? 'also fine' : option.label.toLowerCase();
+  nodes.push(element('h3', '', `Why it's ${why}`), element('p', '', details.why.join(' ')));
+  nodes.push(element('h3', '', 'Think ahead'), element('p', '', details.ahead));
+  nodes.push(element('h3', '', 'Remember'), element('p', 'option-remember', details.remember));
+  if (details.moves.length) {
+    const line = element('p', 'option-line', `The engine expects: ${lineText(details.moves)}`);
+    line.hidden = true;
+    const toggle = element('button', 'ghost option-moves-toggle', 'Show the moves');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+      line.hidden = !line.hidden;
+      toggle.textContent = line.hidden ? 'Show the moves' : 'Hide the moves';
+      toggle.setAttribute('aria-expanded', String(!line.hidden));
+    });
+    nodes.push(toggle, line);
+  }
   $('option-body').replaceChildren(...nodes);
   $('option-show').disabled = !details.moves.length || pending !== null;
   optionDialog.showModal();
@@ -808,7 +827,9 @@ function renderCoach() {
     return;
   }
   const view = whatIf?.view ?? coachView;
-  const verdict = !whatIf && coachView ? verdictLine() : null;
+  // In self-play the player makes the other side's move too, so the verdict shows while they choose it.
+  const waiting = !whatIf && selfPlay && viewPly === null && !loaded && !isOver() && chess.turn() !== playerColor;
+  const verdict = !whatIf && (coachView || waiting) ? verdictLine() : null;
   const declined = !whatIf && viewPly === null && drawNote?.coach ? { text: drawNote.coach, kind: 'info' } : null;
   const thinking = !whatIf && viewPly === null && botThinking;
   const nodes = [];
@@ -821,6 +842,8 @@ function renderCoach() {
     const box = card(title ? 'move-card' : 'note-card', title);
     box.append(...view.lines.map(paragraph));
     nodes.push(box);
+  } else if (waiting) {
+    nodes.push(paragraph({ text: `Now make ${COLOR_NAMES[chess.turn()]}'s move. The coach explains it once it is played.`, kind: 'note' }));
   } else if (!thinking) {
     nodes.push(paragraph({ text: 'After each of their moves the coach explains what it does.', kind: 'note' }));
   }
@@ -902,7 +925,7 @@ function renderEval() {
   const secret = retry !== null || (viewPly === null && !loaded && !isOver() && Boolean(coachView?.question) && !revealed);
   const score = secret ? null : scoreAt(ply, history);
   // On the bot's turn its own search scores the position.
-  const botScores = viewPly === null && !loaded && !isOver() && chess.turn() !== playerColor;
+  const botScores = viewPly === null && !loaded && !selfPlay && !isOver() && chess.turn() !== playerColor;
   scoreForBar(coachOn || secret || botScores || score !== null ? null : positionFens(history, ply)[ply]);
   const shown = evalDisplay(score);
   evalBar.classList.toggle('flipped', orientation === 'b');
@@ -936,6 +959,10 @@ function liveStatus() {
 
 function turnStatus() {
   if (botThinking) return engineState === 'loading' ? 'Loading the engine...' : 'Bot is thinking...';
+  if (selfPlay && chess.turn() !== playerColor) {
+    const side = COLOR_NAMES[chess.turn()];
+    return chess.inCheck() ? `${side} is in check. Make ${side}'s move.` : `Make ${side}'s move.`;
+  }
   const you = playerColor === 'w' ? 'White' : 'Black';
   return chess.inCheck() ? `You are in check. Your move (${you}).` : `Your move (${you}).`;
 }
@@ -981,13 +1008,15 @@ function renderMoves(current, total) {
 
 function renderBar(bar, color, captured, balance, active) {
   const enemy = color === 'w' ? 'b' : 'w';
-  const bot = !loaded && color !== playerColor;
-  const persona = bot ? botPersona(gameLevel) : null;
+  const other = !loaded && color !== playerColor;
+  const bot = other && !selfPlay;
+  const persona = bot ? botPersona(gameLevel) : other ? SELF_PERSONA : null;
   const name = loaded ? loaded.names[color] : persona ? persona.name : 'You';
-  const detail = persona ? persona.label : color === 'w' ? 'White' : 'Black';
+  const detail = bot ? persona.label : color === 'w' ? 'White' : 'Black';
   const avatar = bar.querySelector('.avatar');
-  if (avatar.dataset.who !== (persona?.level ?? 'person')) {
-    avatar.dataset.who = persona?.level ?? 'person';
+  const who = persona ? (persona.level ?? SELF_PLAY) : 'person';
+  if (avatar.dataset.who !== who) {
+    avatar.dataset.who = who;
     avatar.innerHTML = persona ? `<svg class="bot-avatar" viewBox="0 0 48 48">${persona.avatar}</svg>` : personAvatar;
   }
   bar.querySelector('.player-name').replaceChildren(name, element('span', bot ? 'player-level level' : 'player-level', detail));
@@ -1024,8 +1053,10 @@ function update() {
   statusEl.replaceChildren(liveStatus(), ...note);
   statusEl.classList.toggle('over', isOver());
   statusEl.classList.toggle('reviewing', viewPly !== null);
-  takeBackButton.disabled = loaded !== null || ended !== null || preview !== null || retry !== null || !history.some((m) => m.color === playerColor);
+  takeBackButton.disabled = loaded !== null || ended !== null || preview !== null || retry !== null || !(selfPlay ? history.length : history.some((m) => m.color === playerColor));
+  offerButton.hidden = selfPlay;
   offerButton.disabled = drawAsking || !canPlayerMove();
+  resignButton.textContent = selfPlay ? 'End game' : 'Resign';
   resignButton.disabled = loaded !== null || isOver() || preview !== null;
   if (resignButton.disabled && resignDialog.open) resignDialog.close();
   renderPrompt();
@@ -1063,7 +1094,7 @@ function showToast(text) {
 }
 
 function overHeadline() {
-  if (chess.isCheckmate()) return chess.turn() === playerColor ? `Checkmate. ${botPersona(gameLevel).name} wins.` : 'Checkmate. You win.';
+  if (chess.isCheckmate() && !selfPlay) return chess.turn() === playerColor ? `Checkmate. ${botPersona(gameLevel).name} wins.` : 'Checkmate. You win.';
   return ended?.text ?? gameOverText(chess);
 }
 
@@ -1165,6 +1196,9 @@ function saveCurrentGame() {
     chess,
     color: playerColor,
     levelId: gameLevel,
+    selfPlay,
+    // End game in self-play is the only end with the result *; leaveGame saves before it marks the game ended.
+    ended: ended?.result === '*',
     result: ended?.result ?? gameResult(chess),
     id: gameRecord?.id ?? newId(),
     date: gameRecord?.date ?? new Date().toISOString(),
@@ -1176,7 +1210,7 @@ function saveCurrentGame() {
 
 // Keeps a game the player has moved in as unfinished, however it is left.
 function saveUnfinished() {
-  if (loaded || isOver() || !chess.history({ verbose: true }).some((m) => m.color === playerColor)) return;
+  if (loaded || isOver() || !chess.history({ verbose: true }).slice(startPly).some((m) => m.color === playerColor)) return;
   saveCurrentGame();
 }
 
@@ -1398,6 +1432,7 @@ function reviewSummary(report, entries, history) {
   const actions = element('div', 'review-actions');
   actions.append(actionButton('Start guided review', 'guide-start', () => startGuide(false), 'primary'));
   if (report.moments.length) actions.append(actionButton('Practise your mistakes', 'guide-practise', () => startGuide(true)));
+  if (canPlayFromHere(history)) actions.append(playHereButton());
   box.append(actions);
   return box;
 }
@@ -1505,7 +1540,38 @@ function guideCard(report, history) {
   next.disabled = !stops.some((p) => p > ply);
   nav.append(back, next, actionButton('End guided review', 'guide-end', stopGuide, 'chip'));
   box.append(nav);
+  if (canPlayFromHere(history)) {
+    const actions = element('div', 'review-actions');
+    actions.append(playHereButton());
+    box.append(actions);
+  }
   return box;
+}
+
+function canPlayFromHere(history) {
+  return (loaded !== null || isOver()) && !preview && !retry && !positionAt(chess, viewPly ?? history.length).isGameOver();
+}
+
+function playHereButton() {
+  const button = actionButton('Play from here', 'play-here', playFromHere, 'secondary');
+  button.title = 'Start a self-play game from the position on the board';
+  return button;
+}
+
+// A new self-play game from the reviewed position, with the moves before it as its history.
+function playFromHere() {
+  const ply = viewPly ?? chess.history().length;
+  const next = gameUntil(chess, ply);
+  const color = playerColor;
+  const start = () => {
+    showGame();
+    selfPlay = true;
+    resetGame(next, color);
+    startPly = ply;
+  };
+  const unfinished = resumableGame(loadGames());
+  if (unfinished) askUnfinished(unfinished, start);
+  else start();
 }
 
 function startGuide(mistakes) {
@@ -1612,6 +1678,7 @@ function retryCard(history) {
 }
 
 function loadGame(parsed, color, record) {
+  selfPlay = false;
   resetGame(parsed.chess, color, playerNames(parsed.headers));
   gameRecord = record;
   openReport();
@@ -1630,14 +1697,15 @@ function renderGames(confirmId = null, error = '') {
     return;
   }
   const resumable = resumableGame(games);
-  const stats = progressStats(games);
-  const top = topMistakes(games);
+  const counted = statGames(games);
+  const stats = progressStats(counted);
+  const top = topMistakes(counted);
   const counts = { all: games.length, won: 0, lost: 0, draw: 0, unfinished: 0 };
   for (const game of games) counts[resultKey(game)]++;
   const tiles = element('dl', 'stat-row');
   tiles.append(
-    statTile('Games', String(games.length)),
-    statTile('Won', String(counts.won)),
+    statTile('Games', String(counted.length)),
+    statTile('Won', String(counted.filter((g) => resultKey(g) === 'won').length)),
     stats.accuracy === null ? statTile('Avg accuracy', 'None yet', 'pending') : statTile('Avg accuracy', `${stats.accuracy}%`),
     top.length ? statTile('Top mistake', top[0].category, 'text') : statTile('Top mistake', 'None yet', 'pending'),
   );
@@ -1706,8 +1774,9 @@ function gameGroup(title, games, resumable, confirmId) {
 
 function gameRow(game, resumable, confirming) {
   const imported = game.source === 'Imported';
-  const level = imported ? null : levelIdOf(game);
-  const persona = level ? botPersona(level) : null;
+  const self = isSelfPlay(game);
+  const level = imported || self ? null : levelIdOf(game);
+  const persona = self ? SELF_PERSONA : level ? botPersona(level) : null;
   const live = resumable?.id === game.id;
   const result = resultFor(game.result, game.color);
   const item = element('li', `game-row ${live ? 'progress' : result.toLowerCase()}`);
@@ -1719,7 +1788,7 @@ function gameRow(game, resumable, confirming) {
   title.append(element('strong', 'game-name', opponentName(game)));
   if (imported || persona) title.append(element('span', 'level-pill', imported ? 'Imported' : persona.label));
   const meta = element('p', 'game-meta');
-  meta.append(element('span', 'game-result', live ? 'In progress' : result), ` · You: ${game.color === 'b' ? 'Black' : 'White'}`);
+  meta.append(element('span', 'game-result', live ? 'In progress' : result), ` · ${self ? 'Coached as' : 'You:'} ${game.color === 'b' ? 'Black' : 'White'}`);
   const opening = game.opening ?? savedOpening(game);
   if (opening) meta.append(` · ${opening}`);
   meta.title = meta.textContent;
@@ -1788,8 +1857,9 @@ function resumeGame(game) {
   }
   showGame();
   gameLevel = restored.levelId;
+  selfPlay = restored.selfPlay;
   resetGame(restored.chess, restored.color);
-  gameRecord = { ...game, level: restored.levelId };
+  gameRecord = selfPlay ? { ...game } : { ...game, level: restored.levelId };
 }
 
 // Games saved before opening names existed get theirs from the PGN, once the names are loaded.
@@ -1845,7 +1915,8 @@ function statTile(label, value, valueClass = '') {
 }
 
 // First-time players see the steps on Home; everyone else opens them in a dialog.
-function renderProgress(games) {
+function renderProgress(all) {
+  const games = statGames(all);
   const stats = progressStats(games);
   // Until a game is finished there is nothing to show as progress, so the column keeps teaching instead.
   const firstTime = !stats.recent.length;
@@ -1871,7 +1942,11 @@ function renderProgress(games) {
   }
   const results = element('div', 'recent');
   results.append(element('span', 'section-label', `Last ${stats.recent.length === 1 ? 'result' : `${stats.recent.length}`}`), recent);
-  $('progress-body').replaceChildren(numbers, results);
+  const top = element('div', 'top-mistake');
+  top.append(element('span', 'section-label', 'Your top mistake'));
+  if (stats.common) top.append(element('strong', '', stats.common.category), element('p', 'lesson', stats.common.lesson));
+  else top.append(element('p', 'pending', stats.analysed ? 'No mistakes in your reviewed games so far.' : 'Finish and review a game to see your top mistake.'));
+  $('progress-body').replaceChildren(numbers, results, top);
 }
 
 function useHeroBoard(shows) {
@@ -1894,11 +1969,11 @@ function renderHero(game) {
     return;
   }
   stopDemo();
-  const persona = botPersona(restored.levelId);
+  const persona = restored.selfPlay ? SELF_PERSONA : botPersona(restored.levelId);
   $('continue-avatar').innerHTML = persona.avatar;
   $('continue-name').textContent = persona.name;
   $('continue-level').textContent = persona.label;
-  $('continue-text').textContent = `You play ${restored.color === 'b' ? 'Black' : 'White'} · Move ${moveNumber(game)}`;
+  $('continue-text').textContent = `${restored.selfPlay ? 'Coached as' : 'You play'} ${COLOR_NAMES[restored.color]} · Move ${moveNumber(game)}`;
   const opening = game.opening ?? savedOpening(game);
   $('continue-opening').textContent = opening ?? '';
   $('continue-opening').title = opening ?? '';
@@ -1906,7 +1981,7 @@ function renderHero(game) {
   const position = restored.chess;
   const last = position.history({ verbose: true }).at(-1);
   const played = position.history().length;
-  const points = [position.turn() === restored.color ? 'Your turn' : "The bot's turn"];
+  const points = [restored.selfPlay ? `${COLOR_NAMES[position.turn()]} to move` : position.turn() === restored.color ? 'Your turn' : "The bot's turn"];
   if (last) points.push(`Last move: ${Math.ceil(played / 2)}${last.color === 'w' ? '. ' : '... '}${last.san}`);
   points.push(`${played} ${played === 1 ? 'move' : 'moves'} played`);
   $('continue-points').replaceChildren(...points.map((text) => element('li', '', text)));
@@ -2021,9 +2096,15 @@ function startNewGame() {
   newGame();
 }
 
-function askUnfinished(game) {
+function askUnfinished(game, next = startNewGame) {
   unfinishedGame = game;
-  $('unfinished-text').textContent = `You have an unfinished game vs ${opponentName(game)} (move ${moveNumber(game)}). Resume it, or resign it and start a new one?`;
+  unfinishedNext = next;
+  const self = isSelfPlay(game);
+  $('unfinished-text').textContent = self
+    ? `You have an unfinished self-play game (move ${moveNumber(game)}). Resume it, or end it and start a new one?`
+    : `You have an unfinished game vs ${opponentName(game)} (move ${moveNumber(game)}). Resume it, or resign it and start a new one?`;
+  $('unfinished-resign').textContent = self ? 'End and start new' : 'Resign and start new';
+  $('unfinished-resign').className = self ? 'secondary' : 'danger';
   unfinishedDialog.showModal();
 }
 
@@ -2278,8 +2359,8 @@ $('unfinished-resume').addEventListener('click', () => {
 });
 $('unfinished-resign').addEventListener('click', () => {
   unfinishedDialog.close();
-  updateGame(unfinishedGame.id, resignChanges(unfinishedGame));
-  startNewGame();
+  updateGame(unfinishedGame.id, closeChanges(unfinishedGame));
+  unfinishedNext();
 });
 $('continue-resume').addEventListener('click', () => {
   const game = resumableGame(loadGames());
@@ -2319,12 +2400,16 @@ document.addEventListener('pointerdown', (e) => {
 offerButton.addEventListener('click', offerDraw);
 resignButton.addEventListener('click', () => {
   if (resignButton.disabled) return;
-  $('resign-text').textContent = `It counts as a loss against ${botPersona(gameLevel).name} and is saved in My games.`;
+  $('resign-title').textContent = selfPlay ? 'End this game?' : 'Resign this game?';
+  $('resign-text').textContent = selfPlay ? 'It is saved in My games.' : `It counts as a loss against ${botPersona(gameLevel).name} and is saved in My games.`;
+  $('resign-confirm').textContent = selfPlay ? 'End game' : 'Resign';
+  $('resign-confirm').className = selfPlay ? 'primary' : 'danger';
   resignDialog.showModal();
 });
 $('resign-confirm').addEventListener('click', () => {
   resignDialog.close();
-  endGame(playerColor === 'w' ? '0-1' : '1-0', `You resigned. ${botPersona(gameLevel).name} wins.`);
+  if (selfPlay) endGame('*', 'You ended this game.');
+  else endGame(playerColor === 'w' ? '0-1' : '1-0', `You resigned. ${botPersona(gameLevel).name} wins.`);
 });
 $('resign-keep').addEventListener('click', () => resignDialog.close());
 $('resign-close').addEventListener('click', () => resignDialog.close());
@@ -2344,7 +2429,8 @@ takeBackButton.addEventListener('click', () => {
   prompt = null;
   drawNote = null;
   overDismissed = false;
-  takeBack(chess, playerColor);
+  if (selfPlay) chess.undo();
+  else takeBack(chess, playerColor);
   update();
   refreshCoach();
   if (reportOpen) analyseGame();
@@ -2487,6 +2573,9 @@ hoverless.addEventListener('change', () => {
   picked = null;
   renderCoach();
 });
+// Leaving a game by a button calls history.back(), whose popstate lands after showHome scrolled to the top;
+// the browser would then restore Home's old scroll and hide the Continue card.
+history.scrollRestoration = 'manual';
 window.addEventListener('popstate', () => {
   if (!gameView.hidden) leaveGame();
 });

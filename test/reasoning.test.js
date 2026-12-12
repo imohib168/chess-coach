@@ -3,7 +3,9 @@ import { Chess } from 'chess.js';
 import {
   LESSONS,
   engineAgrees,
+  lossReason,
   mistakeCandidates,
+  moveReasons,
   optionDetails,
   pickLesson,
   punishment,
@@ -121,32 +123,195 @@ describe('the example position after 8...g5', () => {
   });
 });
 
+describe('plain-language option details', () => {
+  const fenAfter = (moves) => lastMove(undefined, moves).after;
+  const ITALIAN = fenAfter(['e4', 'e5', 'Nf3', 'Nc6']);
+  const BB5 = line('f1b5 a7a6 b5a4 g8f6 e1g1 f8e7', 30);
+  const QH4 = fenAfter(['e4', 'e5', 'Nf3', 'Qh4']);
+  const NXH4 = line('f3h4 d7d5 e4d5 g7g5 h4f5 c8f5', 820);
+  const SCHOLAR = fenAfter(['e4', 'e5', 'Bc4', 'Nc6', 'Qh5']);
+  const G6 = line('g7g6 h5d1 g8f6 b1c3 f8g7', 20);
+  const MATE_IN_ONE = fenAfter(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6']);
+  const CASTLE = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd3', 'd6']);
+  const cases = [
+    { name: 'a developing move', option: { label: 'Best', fen: ITALIAN, line: BB5, best: BB5 } },
+    { name: 'a capture that wins material', option: { label: 'Best', fen: QH4, line: NXH4, best: NXH4 } },
+    { name: 'a move that stops a checkmate threat', option: { label: 'Best', fen: SCHOLAR, line: G6, best: G6 } },
+    { name: 'castling', option: { label: 'Good', fen: CASTLE, line: line('e1g1 e8g8 a2a4 a7a6', 20), best: line('a2a4 e8g8 e1g1 a7a6', 30) } },
+    { name: 'checkmate', option: { label: 'Best', fen: MATE_IN_ONE, line: line('h5f7', null, 1), best: line('h5f7', null, 1) } },
+    { name: 'a capture that hangs the piece', option: { label: 'Tempting mistake', fen: ITALIAN, line: line('f3e5 c6e5 d2d4 e5g6', -330), best: BB5 } },
+    {
+      name: 'a move that ignores checkmate',
+      option: { label: 'Tempting mistake', fen: SCHOLAR, line: line('g8f6 h5f7', null, -1), best: G6, kind: 'ignore' },
+    },
+  ].map((c) => ({ ...c, details: optionDetails(c.option) }));
+  // Notation is a piece letter with a square, a pawn capture, castling, a move number, or a bare square;
+  // a square is fine right after a piece name, since the board shows its coordinates.
+  const notation = (text) =>
+    /\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|\b[a-h]x[a-h][1-8]|O-O|\b\d+\.\s|\b[a-h][1-8][+#=]/.test(text) ||
+    text.replace(/\b(pawn|knight|bishop|rook|queen|king)( to safety)? (on|to) [a-h][1-8]\b/g, '').match(/\b[a-h][1-8]\b/) !== null;
+  const sentences = (text) => text.split(/(?<=[.?!])\s+/);
+
+  it.each(cases)('has short plain parts for $name', ({ details }) => {
+    expect(details.why.length).toBeGreaterThan(0);
+    expect(details.why.length).toBeLessThanOrEqual(3);
+    for (const text of [details.verdict, ...details.why, details.ahead, details.remember]) {
+      expect(text, text).toBeTruthy();
+      expect(notation(text), text).toBe(false);
+      expect(text).not.toContain('\u2014');
+      for (const s of sentences(text)) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(20);
+    }
+    expect(sentences(details.ahead).length).toBeLessThanOrEqual(2);
+  });
+
+  it('tells each case in its own words', () => {
+    const [develop, capture, stop, castle, mate, hangs, ignores] = cases.map((c) => c.details);
+    expect(develop.why).toEqual(['It brings your bishop into play.', 'It also clears the last piece between your king and rook, so you can castle soon.']);
+    expect(develop.ahead).toBe('They will probably move their pawn to a6 to attack your bishop on b5. Then you can move your bishop to a4 to get it out of danger.');
+    expect(develop.remember).toBe('Bring out your knights and bishops before you move the same piece twice.');
+    expect(capture.why).toEqual(['It wins their queen on h4.']);
+    expect(capture.remember).toBe(LESSONS.undefended);
+    expect(stop.why).toEqual(['It stops their checkmate threat.', 'It also protects your pawn on f7, which was in danger.']);
+    expect(stop.ahead).toBe('They will probably move their queen to d1 to get it out of danger. Then you can move your knight to f6 to attack their pawn on e4.');
+    expect(stop.remember).toBe(LESSONS.mate);
+    expect(castle.why).toEqual(['It castles: your king hides behind its pawns and your rook can join the game.']);
+    expect(castle.ahead).toBe('They will probably castle to keep their king safe.');
+    expect(castle.remember).toBe(LESSONS.castle);
+    expect(mate.why[0]).toBe('It is checkmate: you win the game.');
+    expect(mate.ahead).toBe('The game is over. Before every move, look for a check like this one.');
+    expect(hangs.why).toEqual(['It takes their pawn on e5.', 'But your knight on e5 is not safe there: they can take it back.']);
+    expect(hangs.ahead).toBe('If you play this, they will take back with their knight. You give your knight for a pawn.');
+    expect(hangs.remember).toBe(LESSONS.pieceForPawn);
+    expect(ignores.verdict).toBe('Tempting mistake: it lets them force checkmate, and the best move does not.');
+    expect(ignores.why.at(-1)).toBe('But it ignores their checkmate threat.');
+    expect(ignores.ahead).toBe('If you play this, they will take your pawn on f7 with their queen. That is checkmate.');
+    expect(ignores.remember).toBe('Before every move, ask: can they give checkmate next?');
+  });
+
+  it('names a quiet reply in words, not notation', () => {
+    const fen = fenAfter(['e4', 'e5', 'Bc4']);
+    expect(lossReason(fen, line('a7a6 d1h5 b7b6 h5f7', -300)).text).toBe('after they move their queen to h5, you lose 1 point');
+  });
+
+  it('keeps the moves for "Show the moves"', () => {
+    expect(lineText(cases[0].details.moves)).toBe('3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7');
+  });
+
+  // A reported game: White is a rook up, no move has a concrete point and the engine's top three are close.
+  describe('a quiet position with no concrete reason (after 13...h4)', () => {
+    const GAME = ['e4', 'g6', 'd4', 'h5', 'Bc4', 'a6', 'Nf3', 'Bh6', 'Bxh6', 'b5', 'Bd5', 'Nxh6', 'Bxa8', 'g5', 'Bd5', 'e6', 'Bb3', 'd6', 'Nbd2', 'f5', 'Ng1', 'Nc6', 'c3', 'd5', 'e5', 'h4'];
+    const move = lastMove(undefined, GAME);
+    const real = [line('d1c1 c6e5 d4e5 g5g4 g1e2 c7c5 h2h3 c8b7', 700), line('d1e2 c6e5 d4e5 h4h3', 690), line('h2h3 g5g4 b3c2 c6e5', 680)];
+    const nullMove = [line('h4h3 g2g3 c6e5 d4e5', -667), line('c6e5 d4e5 g5g4 h2h3', -677), line('g5g4 b3c2 d8g5', -678)];
+    const good = tutorReport(move, { real, nullMove, candidates: [] }).answer.lines.filter((l) => l.kind === 'good');
+    const [qc1, qe2, h3] = good.map((l) => ({ text: l.text, ...optionDetails(l.option) }));
+
+    it('is the position from the report', () => {
+      expect(move.after).toBe('2bqk2r/2p5/p1n1p2n/1p1pPpp1/3P3p/1BP5/PP1N1PPP/R2QK1NR w KQk - 0 14');
+    });
+
+    it('says honestly when it cannot name a reason, in the card and in Why', () => {
+      expect(qc1.text).toBe('Best: Qc1. The engine prefers this for a deeper reason.');
+      expect(qc1.why).toEqual(['The engine prefers this for a deeper reason. Compare it with the other options on the board.']);
+      for (const o of [qc1, qe2, h3]) expect([o.text, ...o.why].join(' ')).not.toContain('keeps all your pieces safe');
+    });
+
+    it('names a real reason when there is one', () => {
+      expect(qe2.text).toBe('Good: Qe2. It clears the way to castle.');
+      expect(qe2.why).toEqual(['It clears the last piece between your king and rook, so you can castle soon.']);
+      expect(qe2.remember).toBe(LESSONS.castle);
+    });
+
+    it('tells the line ahead with who takes back and what it gives', () => {
+      expect(qc1.ahead).toBe('If they take your pawn on e5 with their knight, your pawn on d4 takes it back. You win a knight for a pawn.');
+      expect(h3.ahead).toBe('Their most likely reply is to move their pawn to g4, which attacks your pawn on h3.');
+      for (const o of [qc1, qe2, h3]) {
+        for (const text of [...o.why, o.ahead, o.remember]) {
+          expect(notation(text), text).toBe(false);
+          for (const s of sentences(text)) expect(s.split(/\s+/).length, s).toBeLessThanOrEqual(20);
+        }
+      }
+    });
+  });
+
+  it('drops a step of the line that has no reason', () => {
+    const details = optionDetails({ label: 'Good', fen: CASTLE, line: line('e1g1 e8g8 a2a4 a7a6', 20), best: line('e1g1 e8g8 a2a4 a7a6', 20) });
+    expect(details.ahead).toBe('They will probably castle to keep their king safe.');
+  });
+});
+
+describe('more reasons a quiet move is good', () => {
+  const fenAfter = (...moves) => lastMove(undefined, moves).after;
+  const why = (fen, pv, nullLines) => optionDetails({ label: 'Good', fen, line: line(pv, 30), best: line(pv, 30), parts: moveReasons(fen, line(pv, 30), nullLines) });
+  const PIN = fenAfter('e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'd6', 'Nc3', 'Bg4');
+
+  it('frees a pinned piece, but not when the piece behind stays on the line', () => {
+    const be2 = why(PIN, 'c4e2 g8f6 d2d3');
+    expect(be2.why).toEqual(['It frees your knight on f3: it was stuck shielding your queen on d1 from their bishop on g4.']);
+    expect(be2.remember).toContain('pinned piece');
+    expect(why(PIN, 'd1e2 g8f6 h2h3').why[0]).not.toContain('frees');
+  });
+
+  it('clears the way to castle and connects the rooks', () => {
+    expect(why(fenAfter('e4', 'e5', 'Bc4', 'Nc6'), 'g1f3 g8f6 d2d3').why).toEqual([
+      'It brings your knight into play.',
+      'It also clears the last piece between your king and rook, so you can castle soon.',
+    ]);
+    const rooks = why('r2q1rk1/ppp2ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPP2PPP/R2Q1RK1 w - - 0 8', 'd1e2 a7a6 a1d1');
+    expect(rooks.why).toEqual(['It connects your rooks: with nothing between them, they guard each other.']);
+    expect(rooks.ahead).toBe('Their most likely reply is to move their pawn to a6, which does not attack anything yet.');
+  });
+
+  it('defends a piece before their reply attacks it', () => {
+    const fen = 'rnbqkb1r/pppp1ppp/5n2/8/3NP3/8/PPP1QPPP/RNB1KB1R w KQkq - 1 5';
+    expect(why(fen, 'c2c3 f8c5 c1e3').why).toEqual(['It defends your knight on d4 before their bishop can attack it.']);
+  });
+
+  it('stops the threat they would play if you passed, only when it really no longer works', () => {
+    const fen = 'r1b1kbnr/pp1ppppp/2n5/1N6/8/8/PPPP1PPP/R1B1KBNR b KQkq - 0 5';
+    const threat = [line('b5c7 e8d8 c7a8', 500)];
+    const kd8 = why(fen, 'e8d8 b5a3 e7e5', threat);
+    expect(kd8.why).toEqual(['It stops their plan to move their knight to c7, where it would attack your king on e8 and your rook on a8 at once.']);
+    expect(kd8.remember).toBe('Before you move, ask what they would do if it were their turn again. Stop that first.');
+    expect(why(fen, 'a8b8 b5c7 e8d8', threat).why[0]).not.toContain('stops');
+  });
+
+  it('does not call a losing capture a threat', () => {
+    const fen = '2bqk2r/2p5/p1n1p2n/1p1pPpp1/3P3p/1BP5/PP1N1PPP/R2QK1NR w KQk - 0 14';
+    expect(moveReasons(fen, line('d1c1 c6e5 d4e5', 700), [line('c6e5 d4e5 g5g4', -677)])).toEqual([]);
+  });
+});
+
 describe('the details of each option', () => {
   const move = lastMove(undefined, EXAMPLE_GAME);
   const options = tutorReport(move, { real: REAL, nullMove: NULL_LINES, candidates: CANDIDATES })
     .answer.lines.filter((l) => l.option)
     .map((l) => optionDetails(l.option));
 
-  it('gives the gap to the best move in pawns', () => {
+  it('gives the gap to the best move in plain words, without notation', () => {
     expect(options.map((o) => o.verdict)).toEqual([
       "Best: the engine's top choice in this position.",
-      'Good: about 0.5 pawns worse than the best move (Be3).',
-      'Also fine: about 0.8 pawns worse than the best move (Be3).',
-      'Tempting mistake: about 5.6 pawns worse than the best move (Be3).',
-      'Tempting mistake: about 5.1 pawns worse than the best move (Be3).',
+      'Good: about 0.5 pawns worse than the best move.',
+      'Also fine: about 1 pawn worse than the best move.',
+      'Tempting mistake: about 5.5 pawns worse than the best move.',
+      'Tempting mistake: about 5 pawns worse than the best move.',
     ]);
   });
 
-  it('reuses the option reason for a good move and explains what a mistake does', () => {
-    expect(options[1].does).toBe('It moves your bishop to safety on e5 (your pawn on d4 defends it) and also attacks their rook on h8.');
-    expect(options[3].does).toBe('It takes their pawn on c7 and also attacks their queen on d8.');
-    expect(options[4].does).toBeNull();
-    expect(options[0].punish).toBeNull();
+  it('says why a good move is good, one reason per sentence', () => {
+    expect(options[1].why).toEqual(['It moves your bishop to safety on e5 (your pawn on d4 defends it).', 'It also attacks their rook on h8, so they must deal with that.']);
+    expect(options[1].ahead).toBe('They will probably move their rook to g8 to get it out of danger.');
+    expect(options[1].remember).toBe(LESSONS.safeSquareThreat);
+    expect(options[0].remember).toBe(LESSONS.hanging);
   });
 
-  it('tells how the engine line punishes a mistake', () => {
-    expect(options[3].punish).toBe('They answer Qxc7, taking back on c7: you lose 3 for 1.');
-    expect(options[4].punish).toBe('They answer gxf4: it takes your bishop on f4, because their pawn is worth less than your bishop. In the end you lose 2 points.');
+  it('says why a mistake is tempting and what goes wrong', () => {
+    expect(options[3].why).toEqual(['It takes their pawn on c7 and also attacks their queen on d8.', 'But your bishop on c7 is not safe there: they can take it back.']);
+    expect(options[3].ahead).toBe('If you play this, they will take back with their queen. You give your bishop for a pawn.');
+    expect(options[3].remember).toBe(LESSONS.pieceForPawn);
+    expect(options[4].why).toEqual(['It looks like a calm, normal move.', 'But it ignores their threat to your bishop on f4.']);
+    expect(options[4].ahead).toBe('If you play this, they will take your bishop on f4 with their pawn. In the end you lose 2 points.');
+    expect(options[4].remember).toBe(LESSONS.hanging);
   });
 
   it('writes the expected line with move numbers', () => {

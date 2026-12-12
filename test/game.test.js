@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { fromUci, gameOverText, lineMoves, lineText, movePairs, takeBack, toUci } from '../src/game.js';
+import { fromUci, gameOverText, gameUntil, lineMoves, lineText, movePairs, takeBack, toUci } from '../src/game.js';
 
 function play(chess, moves) {
   for (const san of moves) chess.move(san);
@@ -81,5 +81,26 @@ describe('lineMoves and lineText', () => {
   it('stops at the first move that is not legal', () => {
     expect(lineMoves(fen, ['b8c6', 'e2e5', 'a7a6']).map((m) => m.san)).toEqual(['Nc6']);
     expect(lineText([])).toBe('');
+  });
+});
+
+describe('gameUntil', () => {
+  it('keeps the moves up to the ply as the new game history', () => {
+    const chess = play(new Chess(), ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+    const next = gameUntil(chess, 3);
+    expect(next.history()).toEqual(['e4', 'e5', 'Nf3']);
+    expect(next.turn()).toBe('b');
+    expect(next.pgn()).not.toContain('FEN');
+    expect(chess.history()).toHaveLength(6);
+    expect(gameUntil(chess, 0).history()).toEqual([]);
+    expect(gameUntil(chess, 6).fen()).toBe(chess.fen());
+  });
+
+  it('starts from the same position as a game loaded from a FEN', () => {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const chess = play(new Chess(fen), ['Bb5', 'a6', 'Ba4']);
+    const next = gameUntil(chess, 1);
+    expect(next.history({ verbose: true })[0].before).toBe(fen);
+    expect(next.history()).toEqual(['Bb5']);
   });
 });

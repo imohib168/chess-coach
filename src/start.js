@@ -41,14 +41,26 @@ export const BOT_PERSONAS = {
   },
 };
 
+// The New game card for playing both sides; its value takes the place of a level id.
+export const SELF_PLAY = 'self';
+export const SELF_PERSONA = {
+  name: 'Yourself',
+  label: 'Self-play',
+  style: 'Move both sides. The coach still coaches your colour.',
+  avatar:
+    '<g fill="#64748b" stroke="#94a3b8" stroke-width="1.2"><circle cx="31" cy="14" r="6"/><path d="M27 21h8l3 12H24z"/><rect x="21" y="33" width="20" height="8" rx="3"/></g><g fill="#f1f5f9" stroke="#0f172a" stroke-width="1.5"><circle cx="17" cy="14" r="6"/><path d="M13 21h8l3 12H10z"/><rect x="7" y="33" width="20" height="8" rx="3"/></g>',
+};
+
 export function botPersona(levelId) {
   const level = levelById(levelId);
   return { ...BOT_PERSONAS[level.id], level: level.id, label: level.label, title: `${BOT_PERSONAS[level.id].name} (${level.label})` };
 }
 
 const COLOR_TEXT = { w: 'Play as White', b: 'Play as Black', random: 'Play a random colour' };
+const SELF_COLOR_TEXT = { w: 'Play both sides as White', b: 'Play both sides as Black', random: 'Play both sides, random colour' };
 
 export function startButtonText(color, levelId) {
+  if (levelId === SELF_PLAY) return SELF_COLOR_TEXT[color] ?? SELF_COLOR_TEXT.w;
   return `${COLOR_TEXT[color] ?? COLOR_TEXT.w} vs ${botPersona(levelId).title}`;
 }
 

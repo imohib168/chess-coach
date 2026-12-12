@@ -17,7 +17,7 @@ export const CATEGORY_LESSONS = {
   'Ignored their threat': LESSONS.safeSquareThreat,
   'Left a piece hanging': LESSONS.hanging,
   'Bad trade': LESSONS.defended,
-  'Missed a win': 'After each of their moves, look for what they left undefended: checks and captures first.',
+  'Missed a win': LESSONS.undefended,
   'Missed a draw': LESSONS.saveDraw,
   'Let them escape': LESSONS.escape,
   Other: LESSONS.checksCapturesThreats,
@@ -252,8 +252,8 @@ function warningProblem(fen, own, best, loss) {
   const reason = lossReason(fen, own)?.text;
   if (reason?.startsWith('it ')) return reason.slice(3);
   if (reason?.startsWith('their ')) return `lets ${reason.replace(' takes ', ' take ').replace(', and you lose', ': you lose')}`;
-  const after = reason?.match(/^after their reply (\S+) you lose (.+)$/);
-  if (after) return `lets them play ${after[1]}: you lose ${after[2]}`;
+  const after = reason?.match(/^after they (.+), you lose (.+)$/);
+  if (after) return `lets them ${after[1]}: you lose ${after[2]}`;
   if (best.mate > 0) return 'lets a forced checkmate slip away';
   return `loses about ${Math.max(1, Math.round(loss / 100))} points`;
 }

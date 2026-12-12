@@ -1314,6 +1314,32 @@ button.tool[aria-expanded='true'] {
   font-weight: 600;
 }
 
+#option-body {
+  margin-bottom: 16px;
+}
+
+#option-body p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+#option-body .option-verdict {
+  margin-bottom: 8px;
+}
+
+#option-body .option-line {
+  margin-top: 4px;
+}
+
+button.option-moves-toggle {
+  min-height: 40px;
+  margin: 12px 0 0 -12px;
+  padding: 0 12px;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .preview-bar {
   border-color: var(--arrow-blue-ink);
   background: rgba(92, 200, 245, 0.12);
@@ -2550,6 +2576,13 @@ button.nav-tab:active {
   flex: 1 0 auto;
 }
 
+/* When the card is stretched to the New game card's height, the extra space goes between its sections rather than into one hole above the buttons. */
+.progress > .progress-body,
+.how > .how-steps {
+  flex: 1 0 auto;
+  justify-content: space-between;
+}
+
 .new-game {
   gap: 24px;
 }
@@ -2783,6 +2816,11 @@ button.nav-tab:active {
   color: var(--accent);
 }
 
+/* Playing both sides is not a bot, so it gets a slim row of its own under the six bots. */
+.bot-card.self {
+  grid-column: 1 / -1;
+}
+
 .avatar .bot-avatar {
   width: 100%;
   height: 100%;
@@ -2866,6 +2904,31 @@ button.nav-tab:active {
 
 .result-chip.draw {
   background: var(--muted);
+}
+
+.top-mistake {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.top-mistake strong {
+  margin-top: 4px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.top-mistake p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.top-mistake p.pending {
+  color: var(--faint);
 }
 
 .side-actions {
@@ -4058,6 +4121,8 @@ button.fb-option.tile {
     margin: 0;
     padding: 8px 12px;
     border-top: 1px solid var(--line);
+    /* Without an edge, scrolled cards meet the status flush and look tucked under it. */
+    border-bottom: 1px solid var(--line);
     border-radius: 0;
     font-size: 0.875rem;
   }
@@ -4297,6 +4362,35 @@ button.fb-option.tile {
   .tabbar,
   .menu-sound {
     display: none;
+  }
+
+  .new-game .bot-cards {
+    grid-template-rows: repeat(2, 1fr) auto;
+  }
+
+  .bot-card.self .bot-face {
+    grid-template-columns: 32px auto minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    padding: 8px 12px;
+  }
+
+  .bot-card.self .bot-face .bot-avatar {
+    grid-row: auto;
+    width: 32px;
+    height: 32px;
+  }
+
+  .bot-card.self .bot-head {
+    padding-right: 0;
+  }
+
+  .bot-card.self .bot-style {
+    padding-right: 32px;
+  }
+
+  .bot-card.self .bot-check {
+    top: calc(50% - 10px);
   }
 }
 

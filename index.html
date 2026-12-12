@@ -218,7 +218,7 @@
               </div>
             </div>
             <fieldset class="field">
-              <legend>Bot strength</legend>
+              <legend>Opponent</legend>
               <div id="level" class="bot-cards"></div>
             </fieldset>
             <button id="start-game" type="submit" class="primary large block">Start game</button>
@@ -406,9 +406,11 @@
       </div>
     </dialog>
     <dialog id="option-dialog" class="modal option-modal" aria-labelledby="option-title">
-      <div class="modal-head">
+      <div class="confirm-head">
         <h2 id="option-title"></h2>
-        <button id="option-close" type="button">Close</button>
+        <button id="option-close" type="button" class="icon-btn" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
       </div>
       <div id="option-body"></div>
       <div class="modal-buttons">
