@@ -20,6 +20,7 @@ import { reducedMotion } from './anim.js';
 import { OPERA_GAME, SELF_PERSONA, SELF_PLAY, botPersona, gameFrames, startButtonText } from './start.js';
 import { closeChanges, dateGroup, finishedGames, isSelfPlay, levelIdOf, liveRecord, moveNumber, opponentName, restoreGame, resumableGame, statGames } from './records.js';
 import { NOTE_MAX, QUESTIONS } from './feedback.js';
+import { SHORT_LABELS, dropNotation, firstSentence, moveWords, shortQuestion, theirMoveLine } from './strip.js';
 import { version } from '../package.json';
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +59,10 @@ const feedbackDialog = $('feedback-dialog');
 const howSteps = document.querySelector('.how-steps');
 const previewBar = $('preview-bar');
 const panelEl = document.querySelector('.panel');
-const coachHandle = $('coach-handle');
+const toolbarEl = panelEl.querySelector('.toolbar');
+const navEl = panelEl.querySelector('.nav');
+const gameBar = $('game-bar');
+const movesDialog = $('moves-dialog');
 // Matches the CSS rules that stack the panel under the board.
 const stackedLayout = window.matchMedia('(max-width: 699px), (max-width: 1099px) and (max-aspect-ratio: 23/20)');
 // Without hover a tap on a move card picks its arrow; only Why? opens the details.
@@ -165,8 +169,12 @@ let activeTab = 'coach';
 // A line from one of the coach's options played on the board; the game itself is not touched.
 let preview = null;
 let detailsOption = null;
-// The move card picked by a tap on touch screens: { key, arrow }.
+// The move card picked by a tap on touch screens, or the option chip picked in the stacked layout: { key, arrow }.
 let picked = null;
+// The option the stacked layout explains in place of the details dialog.
+let whyOption = null;
+// Set while the answer state's line about their move is expanded to its full text.
+let theirOpen = false;
 // The guided review steps through every move, or with mistakes set only through the player's key moments.
 let guide = null;
 // One of the player's mistakes tried again from the position before it; the game itself is not touched.
@@ -205,7 +213,8 @@ const board = createBoard($('board'), {
   getMoves: (square) => (retryOpen() ? new Chess(retry.fen).moves({ square, verbose: true }) : canPlayerMove() ? chess.moves({ square, verbose: true }) : []),
   onMove: playerMove,
   onSquareClick: (square) => {
-    unpick();
+    // The stacked layout's chip stays picked while the player moves; its arrow and text belong together.
+    if (!stackedLayout.matches) unpick();
     return whatIfClick(square);
   },
 });
@@ -268,7 +277,8 @@ async function playerMove(move) {
     if (text) {
       pending.text = text;
       renderPending();
-      $('warning-back').focus();
+      if (stackedLayout.matches) renderCoach();
+      (stackedLayout.matches ? coachBody.querySelector('.strip-warning .primary') : $('warning-back')).focus();
       return;
     }
     pending = null;
@@ -364,7 +374,6 @@ async function botTurn() {
     lastBotOffer = movesPlayed(chess.fen());
   }
   botThinking = false;
-  setCoachExpanded(false);
   update();
   // A reviewing player keeps the coach for the position they are looking at; it refreshes when they return.
   if (viewPly === null) refreshCoach();
@@ -399,7 +408,6 @@ function newGame() {
 
 // names is set for a game loaded for review only.
 function resetGame(next, color, names = null) {
-  setCoachExpanded(false);
   cancelBot();
   cancelPending();
   playerColor = color;
@@ -442,6 +450,8 @@ async function refreshCoach() {
   const cancelled = () => token !== coachToken;
   if (coachJob !== null && !botThinking && verdictJob === null && reportJob === null && !pending && !retry?.checking) engine.stop();
   whatIf = null;
+  whyOption = null;
+  theirOpen = false;
   revealed = answersOn;
   closedSections.clear();
   const history = chess.history({ verbose: true });
@@ -588,12 +598,12 @@ function verdictCard({ label, text }) {
   return box;
 }
 
-function thinkingCard() {
+function thinkingCard(text = 'Bot is thinking...') {
   const box = card('thinking-card');
   const dots = element('span', 'dots');
   dots.setAttribute('aria-hidden', 'true');
   dots.append(element('i', ''), element('i', ''), element('i', ''));
-  box.append(dots, element('span', '', engineState === 'loading' ? 'Loading the engine...' : 'Bot is thinking...'));
+  box.append(dots, element('span', '', engineState === 'loading' ? 'Loading the engine...' : text));
   return box;
 }
 
@@ -646,30 +656,37 @@ function optionRow(option, kind) {
 
 function pick(next) {
   picked = next;
-  for (const card of coachBody.querySelectorAll('.option[aria-pressed]')) card.setAttribute('aria-pressed', String(card.dataset.key === next?.key));
+  for (const card of coachBody.querySelectorAll('[data-key][aria-pressed]')) card.setAttribute('aria-pressed', String(card.dataset.key === next?.key));
   board.focusArrow(next?.arrow ?? null);
-  // The expanded coach covers the board, where the picked arrow is.
-  if (next) setCoachExpanded(false);
 }
 
 function unpick() {
   if (picked) pick(null);
 }
 
+const optionTone = (option) => (option.label === 'Best' ? 'best' : option.label === 'Tempting mistake' ? 'mistake' : 'good');
+
 function openDetails(option) {
   detailsOption = option;
   const details = optionDetails(option);
-  const tone = option.label === 'Best' ? 'best' : option.label === 'Tempting mistake' ? 'mistake' : 'good';
   $('option-title').textContent = option.san;
-  const nodes = [element('p', `option-verdict tone-${tone}`, details.verdict)];
+  const nodes = [element('p', `option-verdict tone-${optionTone(option)}`, details.verdict)];
   const opening = optionOpening(option);
   if (opening) {
     nodes.push(element('h3', '', 'Opening'), element('p', 'option-opening-name', opening.name));
     const note = openingNote(opening.name);
     if (note) nodes.push(element('p', 'note', note));
   }
+  nodes.push(...detailSections(option, details));
+  $('option-body').replaceChildren(...nodes);
+  $('option-show').disabled = !details.moves.length || pending !== null;
+  optionDialog.showModal();
+}
+
+// Why, Think ahead, Remember and the engine's line behind Show the moves: the details dialog and the stacked layout's Why view.
+function detailSections(option, details) {
   const why = option.label === 'Tempting mistake' ? 'tempting' : option.label === 'Also fine' ? 'also fine' : option.label.toLowerCase();
-  nodes.push(element('h3', '', `Why it's ${why}`), element('p', '', details.why.join(' ')));
+  const nodes = [element('h3', '', `Why it's ${why}`), element('p', '', details.why.join(' '))];
   nodes.push(element('h3', '', 'Think ahead'), element('p', '', details.ahead));
   nodes.push(element('h3', '', 'Remember'), element('p', 'option-remember', details.remember));
   if (details.moves.length) {
@@ -685,9 +702,7 @@ function openDetails(option) {
     });
     nodes.push(toggle, line);
   }
-  $('option-body').replaceChildren(...nodes);
-  $('option-show').disabled = !details.moves.length || pending !== null;
-  optionDialog.showModal();
+  return nodes;
 }
 
 function startPreview(option) {
@@ -818,10 +833,19 @@ function renderCoach() {
   whatIfButton.hidden = !coachOn;
   whatIfButton.disabled = viewPly !== null || loaded !== null || preview !== null || retry !== null;
   whatIfButton.setAttribute('aria-pressed', String(whatIf !== null));
-  coachBody.hidden = !coachOn;
+  const whatIfItem = $('menu-what-if');
+  whatIfItem.hidden = whatIfButton.hidden;
+  whatIfItem.disabled = whatIfButton.disabled;
+  whatIfItem.setAttribute('aria-pressed', String(whatIf !== null));
+  const stacked = stackedLayout.matches;
+  // The stacked layout's strip keeps the status line while the coach is off.
+  coachBody.hidden = !coachOn && !stacked;
   renderEval();
   if (!coachOn) {
     picked = null;
+    whyOption = null;
+    gameView.classList.remove('why-open');
+    if (stacked) coachBody.replaceChildren(...(pending?.text ? [stripWarning()] : stripStatus()));
     coachArrows = { arrows: [], marks: [] };
     drawArrows();
     return;
@@ -829,9 +853,14 @@ function renderCoach() {
   const view = whatIf?.view ?? coachView;
   // In self-play the player makes the other side's move too, so the verdict shows while they choose it.
   const waiting = !whatIf && selfPlay && viewPly === null && !loaded && !isOver() && chess.turn() !== playerColor;
+  const thinking = !whatIf && viewPly === null && botThinking;
+  if (stacked) {
+    renderStrip(view, waiting, thinking);
+    return;
+  }
+  gameView.classList.remove('why-open');
   const verdict = !whatIf && (coachView || waiting) ? verdictLine() : null;
   const declined = !whatIf && viewPly === null && drawNote?.coach ? { text: drawNote.coach, kind: 'info' } : null;
-  const thinking = !whatIf && viewPly === null && botThinking;
   const nodes = [];
   if (verdict?.verdict) nodes.push(verdictCard(verdict.verdict));
   else if (verdict) nodes.push(paragraph(verdict));
@@ -873,6 +902,226 @@ function renderCoach() {
   if (!coachBody.querySelector('.option[aria-pressed="true"]')) picked = null;
   coachArrows = { arrows, marks: view?.marks ?? [] };
   drawArrows();
+}
+
+// Phones and portrait tablets show one moment at a time in a strip under the board, so nothing covers the board.
+function renderStrip(view, waiting, thinking) {
+  const nodes = stripStatus();
+  const arrows = [...(view?.arrows ?? [])];
+  const options = !whatIf && view?.question && revealed && view.answer !== 'pending' ? view.answer.lines.filter((l) => l.option).map((l) => l.option) : [];
+  if (!options.length) whyOption = null;
+  if (isOver() && viewPly === null && !loaded) {
+    nodes.push(stripOver());
+  } else if (whatIf) {
+    const box = card('move-card', 'What if');
+    box.append(...view.lines.map(paragraph));
+    nodes.push(box);
+  } else if (options.length) {
+    if (!whyOption) nodes.push(stripTheirMove(view));
+    nodes.push(...(whyOption ? stripWhy(options) : stripAnswer(options)));
+    options.forEach((option, i) => {
+      const { move } = option;
+      if (move) arrows.push({ from: move.slice(0, 2), to: move.slice(2, 4), color: optionArrowColor(option, i), badge: String(i + 1) });
+    });
+  } else {
+    // The verdict shows from the player's move until the bot replies; then their move takes the strip.
+    const verdict = thinking || waiting || view === OWN_MOVE_VIEW ? verdictLine() : null;
+    if (verdict?.verdict) nodes.push(stripVerdict(verdict.verdict));
+    else if (verdict) nodes.push(paragraph(verdict));
+    if (thinking) nodes.push(thinkingCard('Their turn. The bot is thinking...'));
+    if (waiting) nodes.push(paragraph({ text: `Now make ${COLOR_NAMES[chess.turn()]}'s move. The coach explains it once it is played.`, kind: 'note' }));
+    else if (view === OWN_MOVE_VIEW) nodes.push(paragraph({ ...view.lines[0], text: firstSentence(view.lines[0].text) }));
+    else if (view) nodes.push(...stripGrade(), ...stripQuestion(view));
+    else if (!thinking) nodes.push(paragraph({ text: 'After each of their moves the coach explains what it does.', kind: 'note' }));
+  }
+  gameView.classList.toggle('why-open', whyOption !== null);
+  // The blunder warning takes the strip, since the board shows the held-back move.
+  coachBody.replaceChildren(...(pending?.text ? [stripWarning()] : nodes));
+  if (!options.length) picked = null;
+  coachArrows = { arrows, marks: view?.marks ?? [] };
+  drawArrows();
+}
+
+// One short line for what the turn line does not say on its own: check, a draw offer's answer, the end, or a past move.
+function stripStatus() {
+  const history = chess.history({ verbose: true });
+  let text = null;
+  if (viewPly !== null) text = firstSentence(reviewNote(history));
+  else if (!coachOn || loaded || isOver() || engineState === 'failed') text = liveStatus();
+  else text = [chess.inCheck() ? firstSentence(turnStatus()) : null, drawNote?.coach ?? drawNote?.status, fiftyMoveNote(chess.fen())].filter(Boolean).join(' ');
+  if (!text) return [];
+  const line = element('p', 'strip-status', text);
+  line.classList.toggle('over', isOver() && viewPly === null);
+  line.classList.toggle('reviewing', viewPly !== null);
+  return [line];
+}
+
+// The grade of the player's last move stays on top of their reply until the player moves again, however late it arrives.
+function stripGrade() {
+  const verdict = viewPly === null ? verdictLine()?.verdict : null;
+  if (!verdict) return [];
+  return [element('p', `strip-grade ${verdict.label.toLowerCase()}`, `Your move: ${verdict.label}`)];
+}
+
+// Their move and the problem stay readable above the chips, in one line with the grade that expands on a tap.
+function stripTheirMove(view) {
+  const button = element('button', 'strip-their');
+  button.type = 'button';
+  button.setAttribute('aria-expanded', String(theirOpen));
+  const text = element('span', 'strip-their-text');
+  const verdict = viewPly === null ? verdictLine()?.verdict : null;
+  if (verdict) text.append(element('span', `strip-grade ${verdict.label.toLowerCase()}`, `Your move: ${verdict.label}`), ' \u00b7 ');
+  const history = chess.history({ verbose: true });
+  const move = history[(viewPly ?? history.length) - 1];
+  text.append(element('strong', '', 'Their move: '), theirMoveLine(move.before, toUci(move), view.question));
+  button.append(text);
+  button.addEventListener('click', () => {
+    theirOpen = !theirOpen;
+    button.setAttribute('aria-expanded', String(theirOpen));
+  });
+  return button;
+}
+
+function stripWarning() {
+  const box = element('section', 'strip-warning');
+  box.setAttribute('role', 'alert');
+  const play = element('button', 'secondary', 'Play it anyway');
+  const back = element('button', 'primary', 'Choose another move');
+  play.type = back.type = 'button';
+  play.addEventListener('click', playAnyway);
+  back.addEventListener('click', chooseAnother);
+  const buttons = element('div', 'strip-over-buttons');
+  buttons.append(play, back);
+  box.append(element('p', 'strip-warning-text', pending.text), buttons);
+  return box;
+}
+
+function stripBlock(className, title, text) {
+  const box = element('section', `strip-block ${className}`);
+  box.append(element('h3', 'strip-label', title), element('p', 'strip-text', text));
+  return box;
+}
+
+function stripQuestion(view) {
+  const nodes = [stripBlock('their', 'Their move', dropNotation(firstSentence(view.lines[0].text)))];
+  if (!view.question) {
+    const note = view.lines.find((l) => l.kind === 'note');
+    if (note) nodes.push(paragraph(note));
+    return nodes;
+  }
+  nodes.push(stripBlock('turn', 'Your turn', shortQuestion(view.question)));
+  if (revealed) {
+    nodes.push(paragraph({ text: 'Working out the answer...', kind: 'note' }));
+    return nodes;
+  }
+  const button = element('button', 'reveal primary', 'Show answer');
+  button.type = 'button';
+  button.addEventListener('click', () => {
+    revealed = true;
+    renderCoach();
+    (coachBody.querySelector('.strip-chip') ?? $('panel-coach')).focus();
+  });
+  nodes.push(button);
+  return nodes;
+}
+
+// The reason after "Your move Nf3: Good." shortened to its first sentence; the rest is in the review.
+function stripVerdict({ label, text }) {
+  const head = text.match(/^Your move \S+: \w+\.\s*/)?.[0] ?? '';
+  const rest = text.slice(head.length);
+  return verdictCard({ label, text: head + (rest ? firstSentence(rest) : '') });
+}
+
+const optionKey = (option) => `${option.fen} ${option.move ?? option.san}`;
+const optionArrow = ({ move }) => move && { from: move.slice(0, 2), to: move.slice(2, 4) };
+const optionArrowColor = (option, i) => (option.label === 'Tempting mistake' ? 'orange' : i === 0 && option.label === 'Best' ? 'best' : 'green');
+
+function optionTitle(option) {
+  const words = option.move ? moveWords(option.fen, option.move) : null;
+  return `${option.label}: ${words ?? option.san}`;
+}
+
+// The chips, the picked option's title and reason, and Back, Why? and Next. Picking changes them in place.
+function stripAnswer(options) {
+  let index = Math.max(0, options.findIndex((o) => optionKey(o) === picked?.key));
+  const chips = element('div', 'strip-chips');
+  chips.setAttribute('role', 'group');
+  chips.setAttribute('aria-label', 'Your options');
+  const title = element('p', 'strip-option-title');
+  const reason = element('p', 'strip-text strip-option-reason');
+  const back = element('button', 'strip-step');
+  const next = element('button', 'strip-step');
+  const why = element('button', 'strip-why-button secondary', 'Why?');
+  back.type = next.type = why.type = 'button';
+  back.setAttribute('aria-label', 'Previous option');
+  next.setAttribute('aria-label', 'Next option');
+  back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>';
+  next.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
+  const show = (i) => {
+    index = i;
+    const option = options[i];
+    pick({ key: optionKey(option), arrow: optionArrow(option) });
+    title.className = `strip-option-title tone-${optionTone(option)}`;
+    title.textContent = optionTitle(option);
+    reason.textContent = option.reason;
+    back.disabled = i === 0;
+    next.disabled = i === options.length - 1;
+  };
+  options.forEach((option, i) => {
+    const chip = element('button', `strip-chip tone-${optionTone(option)}`, `${i + 1} ${SHORT_LABELS[option.label] ?? option.label}`);
+    chip.type = 'button';
+    chip.dataset.key = optionKey(option);
+    chip.setAttribute('aria-pressed', String(i === index));
+    chip.setAttribute('aria-label', `${i + 1} ${SHORT_LABELS[option.label] ?? option.label}: ${option.san}`);
+    chip.addEventListener('click', () => show(i));
+    chips.append(chip);
+  });
+  back.addEventListener('click', () => show(index - 1));
+  next.addEventListener('click', () => show(index + 1));
+  why.addEventListener('click', () => {
+    whyOption = options[index];
+    renderCoach();
+    coachBody.querySelector('.strip-why-title')?.focus();
+  });
+  show(index);
+  const steps = element('div', 'strip-steps');
+  steps.append(back, why, next);
+  const detail = element('div', 'strip-option');
+  detail.append(title, reason);
+  return [chips, detail, steps];
+}
+
+function stripWhy(options) {
+  const option = options.find((o) => optionKey(o) === optionKey(whyOption)) ?? options[0];
+  const number = options.indexOf(option) + 1;
+  const box = element('section', 'strip-why');
+  const title = element('h3', `strip-why-title tone-${optionTone(option)}`, `${number} ${optionTitle(option)}`);
+  title.tabIndex = -1;
+  box.append(title, ...detailSections(option, optionDetails(option)));
+  const done = element('button', 'primary strip-done', 'Done');
+  done.type = 'button';
+  done.addEventListener('click', closeWhy);
+  box.append(done);
+  return [box];
+}
+
+function closeWhy() {
+  whyOption = null;
+  renderCoach();
+  coachBody.querySelector('.strip-why-button')?.focus();
+}
+
+function stripOver() {
+  const box = element('section', 'strip-over');
+  const review = element('button', 'secondary', 'Review game');
+  const again = element('button', 'primary', 'New game');
+  review.type = again.type = 'button';
+  review.addEventListener('click', showReview);
+  again.addEventListener('click', leaveGame);
+  const buttons = element('div', 'strip-over-buttons');
+  buttons.append(review, again);
+  box.append(element('p', 'strip-over-stats', overStats()), buttons);
+  return box;
 }
 
 // White's score for the position after ply moves, from any search of it, or from the verdict's line
@@ -988,7 +1237,11 @@ function renderMoves(current, total) {
       }
       const target = ++ply;
       const button = Object.assign(document.createElement('button'), { type: 'button', className: 'san', textContent: san });
-      button.addEventListener('click', () => goTo(reviewPly(target, total)));
+      button.addEventListener('click', () => {
+        goTo(reviewPly(target, total));
+        // The sheet covers the board, so picking a move closes it to show the position.
+        if (movesDialog.open) movesDialog.close();
+      });
       const verdict = coachOn ? verdictAt(target, history) : null;
       if (verdict) {
         const label = verdict.label.toLowerCase();
@@ -1074,6 +1327,7 @@ function update() {
   renderReport();
   renderEval();
   renderGameOver();
+  renderGameBar();
   const checkFen = shown.inCheck() && !shown.isCheckmate() ? shown.fen() : null;
   if (checkFen && checkFen !== toastFen) showToast('Check');
   toastFen = checkFen;
@@ -1100,17 +1354,19 @@ function overHeadline() {
 
 function renderGameOver() {
   const show = isOver() && viewPly === null && !loaded && !overDismissed && homeEl.hidden;
-  // The box sits on the board, so a panel expanded over it (say before resigning) folds away.
-  if (show && gameOverEl.hidden) setCoachExpanded(false);
   gameOverEl.hidden = !show;
   if (!show) return;
   $('game-over-title').textContent = overHeadline();
+  $('game-over-stats').textContent = overStats();
+}
+
+function overStats() {
   const report = currentReport();
   const moves = Math.ceil(chess.history().length / 2);
   const stats = [`${moves} ${moves === 1 ? 'move' : 'moves'}`];
   if (report.accuracy !== null) stats.push(`Accuracy ${report.accuracy}%`);
   else if (report.total && engineState !== 'failed') stats.push('Accuracy: analysing...');
-  $('game-over-stats').textContent = stats.join(' \u00b7 ');
+  return stats.join(' \u00b7 ');
 }
 
 function dismissGameOver() {
@@ -1188,7 +1444,8 @@ const element = (tag, className, textContent = '') => Object.assign(document.cre
 function gameEnded() {
   if (loaded || !isOver()) return;
   saveCurrentGame();
-  openReport();
+  // The stacked layout keeps the strip with the result and its Review game button in sight instead.
+  openReport(!stackedLayout.matches);
 }
 
 function saveCurrentGame() {
@@ -1264,9 +1521,9 @@ function currentReport() {
   return reviewGame(reportEntries());
 }
 
-function openReport() {
+function openReport(show = true) {
   reportOpen = true;
-  selectTab('review');
+  if (show) selectTab('review');
   renderReport();
   analyseGame();
 }
@@ -1884,28 +2141,54 @@ function selectTab(name) {
   drawArrows();
 }
 
-// The expanded panel covers about this share of the screen, leaving at least BOARD_PEEK px of the board column in sight.
-const EXPANDED_SHARE = 0.75;
-const BOARD_PEEK = 96;
-const SWIPE_MIN = 40;
-
-function setCoachExpanded(open) {
-  const on = open && stackedLayout.matches && !gameView.hidden;
-  if (on && !panelEl.classList.contains('expanded')) {
-    const panel = panelEl.getBoundingClientRect();
-    const room = panel.top - panelEl.previousElementSibling.getBoundingClientRect().top - BOARD_PEEK;
-    const lift = Math.max(0, Math.min(Math.round(window.innerHeight * EXPANDED_SHARE - panel.height), room));
-    panelEl.style.setProperty('--coach-lift', `${lift}px`);
-  }
-  panelEl.classList.toggle('expanded', on);
-  coachHandle.setAttribute('aria-expanded', String(on));
-  coachHandle.setAttribute('aria-label', on ? 'Collapse coach' : 'Expand coach');
-}
-
 function setMenu(open) {
   moreMenu.hidden = !open;
   moreButton.setAttribute('aria-expanded', String(open));
-  if (open) moreMenu.querySelector('button:not(:disabled), input')?.focus();
+  // Items only the stacked layout shows are skipped while they are hidden.
+  if (open) [...moreMenu.querySelectorAll('button:not(:disabled), input')].find((el) => el.getClientRects().length)?.focus();
+}
+
+// The stacked layout shows Undo and More in its top bar; the toolbar moves there so the menu stays one element.
+function placeToolbar() {
+  if (stackedLayout.matches) gameBar.append(toolbarEl);
+  else panelEl.prepend(toolbarEl);
+}
+
+function renderGameBar() {
+  const history = chess.history({ verbose: true });
+  $('game-title').textContent = loaded ? 'Game review' : selfPlay ? 'Self-play' : `vs ${botPersona(gameLevel).name}`;
+  const opening = openingOf(openingTable(), history.slice(0, viewPly ?? history.length).map((m) => m.after));
+  $('game-opening').textContent = opening?.name ?? '';
+  $('game-opening').hidden = !opening;
+}
+
+// A full-screen sheet in the stacked layout; the move list and its buttons move into it while it is open.
+function openMoves() {
+  $('moves-dialog-body').append(movesEl, navEl);
+  movesDialog.showModal();
+  const current = movesEl.querySelector('.current');
+  if (viewPly !== null && current) current.scrollIntoView({ block: 'nearest' });
+  else movesEl.scrollTop = movesEl.scrollHeight;
+}
+
+function showReview() {
+  dismissGameOver();
+  if (reportOpen) selectTab('review');
+  else openReport();
+  // The tabs are hidden in the stacked layout, so focus goes to the review itself.
+  $(stackedLayout.matches ? 'report' : 'tab-review').focus();
+}
+
+function flipBoard() {
+  orientation = orientation === 'w' ? 'b' : 'w';
+  update();
+}
+
+function toggleWhatIf() {
+  if (viewPly !== null) return;
+  whatIf = whatIf ? null : { from: null, view: whatIfReport(chess.fen(), null) };
+  update();
+  renderCoach();
 }
 
 function statTile(label, value, valueClass = '') {
@@ -2043,7 +2326,6 @@ function setNav(screen) {
 
 function showHome(focus = true) {
   setMenu(false);
-  setCoachExpanded(false);
   showGamesSection(false);
   renderHome();
   gameView.hidden = true;
@@ -2417,9 +2699,16 @@ $('resign-close').addEventListener('click', () => resignDialog.close());
 resignDialog.addEventListener('close', () => {
   if (!isOver() && !gameView.hidden) moreButton.focus();
 });
-$('flip').addEventListener('click', () => {
-  orientation = orientation === 'w' ? 'b' : 'w';
-  update();
+$('flip').addEventListener('click', flipBoard);
+$('menu-flip').addEventListener('click', flipBoard);
+$('menu-moves').addEventListener('click', openMoves);
+$('menu-what-if').addEventListener('click', toggleWhatIf);
+$('game-back').addEventListener('click', goPlay);
+$('moves-close').addEventListener('click', () => movesDialog.close());
+movesDialog.addEventListener('close', () => {
+  $('panel-moves').append(movesEl);
+  panelEl.append(navEl);
+  if (!gameView.hidden) moreButton.focus();
 });
 takeBackButton.addEventListener('click', () => {
   cancelBot();
@@ -2456,39 +2745,34 @@ answersToggle.addEventListener('change', () => {
   revealed = true;
   renderCoach();
 });
-whatIfButton.addEventListener('click', () => {
-  if (viewPly !== null) return;
-  whatIf = whatIf ? null : { from: null, view: whatIfReport(chess.fen(), null) };
-  update();
-  renderCoach();
-});
+whatIfButton.addEventListener('click', toggleWhatIf);
 evalToggle.addEventListener('change', () => {
   evalOn = evalToggle.checked;
   writeSetting('evalbar', evalOn ? 'on' : 'off');
   renderEval();
 });
 $('game-over-close').addEventListener('click', dismissGameOver);
-$('game-over-review').addEventListener('click', () => {
-  dismissGameOver();
-  if (reportOpen) selectTab('review');
-  else openReport();
-  $('tab-review').focus();
-});
+$('game-over-review').addEventListener('click', showReview);
 $('game-over-new').addEventListener('click', leaveGame);
 warnToggle.addEventListener('change', () => {
   warnOn = warnToggle.checked;
   writeSetting('warning', warnOn ? 'on' : 'off');
 });
-$('warning-play').addEventListener('click', () => {
+function playAnyway() {
   if (!pending) return;
   const { from, to, promotion } = pending.move;
   pending = null;
   commitMove({ from, to, promotion });
-});
-$('warning-back').addEventListener('click', () => {
+}
+
+function chooseAnother() {
   pending = null;
   update();
-});
+  renderCoach();
+}
+
+$('warning-play').addEventListener('click', playAnyway);
+$('warning-back').addEventListener('click', chooseAnother);
 reviewButton.addEventListener('click', openReport);
 $('report-close').addEventListener('click', () => {
   reportOpen = false;
@@ -2544,31 +2828,13 @@ $('import-form').addEventListener('submit', (e) => {
 });
 // pagehide also fires when the tab closes or reloads; a page restored from the back/forward cache carries on with the same game id.
 window.addEventListener('pagehide', saveUnfinished);
-// Back from the game returns to Home instead of leaving the site.
-coachHandle.addEventListener('click', () => setCoachExpanded(!panelEl.classList.contains('expanded')));
-let handleTouchY = null;
-coachHandle.addEventListener('touchstart', (e) => (handleTouchY = e.touches[0].clientY), { passive: true });
-coachHandle.addEventListener('touchend', (e) => {
-  if (handleTouchY === null) return;
-  const moved = e.changedTouches[0].clientY - handleTouchY;
-  handleTouchY = null;
-  if (Math.abs(moved) <= SWIPE_MIN) return;
-  // Stops the click that would toggle the panel straight back.
-  e.preventDefault();
-  setCoachExpanded(moved < 0);
+stackedLayout.addEventListener('change', () => {
+  setMenu(false);
+  if (movesDialog.open) movesDialog.close();
+  placeToolbar();
+  update();
+  renderCoach();
 });
-// The board's top stays in sight but is not playable while the panel covers the rest; a tap there collapses it.
-panelEl.previousElementSibling.addEventListener(
-  'pointerdown',
-  (e) => {
-    if (!panelEl.classList.contains('expanded')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setCoachExpanded(false);
-  },
-  true,
-);
-stackedLayout.addEventListener('change', () => setCoachExpanded(false));
 hoverless.addEventListener('change', () => {
   picked = null;
   renderCoach();
@@ -2576,6 +2842,7 @@ hoverless.addEventListener('change', () => {
 // Leaving a game by a button calls history.back(), whose popstate lands after showHome scrolled to the top;
 // the browser would then restore Home's old scroll and hide the Continue card.
 history.scrollRestoration = 'manual';
+// Back from the game returns to Home instead of leaving the site.
 window.addEventListener('popstate', () => {
   if (!gameView.hidden) leaveGame();
 });
@@ -2596,8 +2863,8 @@ document.addEventListener('keydown', (e) => {
     moreButton.focus();
     return;
   }
-  if (e.key === 'Escape' && panelEl.classList.contains('expanded') && !document.querySelector('dialog[open]')) {
-    setCoachExpanded(false);
+  if (e.key === 'Escape' && whyOption && !document.querySelector('dialog[open]')) {
+    closeWhy();
     return;
   }
   if (e.key === 'Escape' && !gameOverEl.hidden) {
@@ -2615,6 +2882,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 renderSoundButton();
+placeToolbar();
 warnToggle.checked = warnOn;
 // Dev-only hook so browser checks can set up a position (promotion, check) without any UI for it.
 if (import.meta.env.DEV) {

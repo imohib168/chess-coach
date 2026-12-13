@@ -30,6 +30,15 @@
       </div>
     </header>
     <main class="layout" id="game-view" hidden>
+      <header id="game-bar" class="game-bar">
+        <button id="game-back" type="button" class="icon-btn game-back" aria-label="Back to Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <div class="game-heading">
+          <h1 id="game-title" class="game-title"></h1>
+          <p id="game-opening" class="game-opening" hidden></p>
+        </div>
+      </header>
       <section class="board-column" aria-label="Board">
         <div class="player-bar" id="bar-top">
           <div class="avatar" aria-hidden="true">
@@ -86,7 +95,6 @@
         </div>
       </section>
       <aside class="panel">
-        <button id="coach-handle" type="button" class="coach-handle" aria-label="Expand coach" aria-expanded="false" aria-controls="panel-coach"></button>
         <div class="toolbar" role="toolbar" aria-label="Game controls">
           <button id="take-back" type="button" class="tool" aria-label="Undo (take back)" data-tip="Take back">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 010 11H11" /></svg>
@@ -107,6 +115,12 @@
               <span class="tool-label">More</span>
             </button>
             <div id="more-menu" class="menu" hidden>
+              <div class="menu-stacked">
+                <button id="menu-flip" type="button" class="menu-item">Flip board</button>
+                <button id="menu-moves" type="button" class="menu-item">Moves</button>
+                <button id="menu-what-if" type="button" class="menu-item" aria-pressed="false">What if</button>
+                <div class="menu-sep" role="separator"></div>
+              </div>
               <button id="offer-draw" type="button" class="menu-item">Offer draw</button>
               <button id="resign" type="button" class="menu-item">Resign</button>
               <button id="review" type="button" class="menu-item">Review game</button>
@@ -404,6 +418,15 @@
         <button id="fb-skip" type="button" class="ghost">Skip</button>
         <button id="fb-next" type="button" class="primary">Next</button>
       </div>
+    </dialog>
+    <dialog id="moves-dialog" class="modal moves-modal" aria-labelledby="moves-dialog-title">
+      <div class="confirm-head">
+        <h2 id="moves-dialog-title">Moves</h2>
+        <button id="moves-close" type="button" class="icon-btn" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div id="moves-dialog-body" class="moves-dialog-body"></div>
     </dialog>
     <dialog id="option-dialog" class="modal option-modal" aria-labelledby="option-title">
       <div class="confirm-head">

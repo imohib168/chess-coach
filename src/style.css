@@ -592,8 +592,9 @@ button.chip[aria-pressed='true'] {
   background: var(--surface-flat);
 }
 
-/* Only the stacked layout, where the panel sits under the board, can expand it. */
-.coach-handle {
+/* Only the stacked layout has the game's top bar and these menu items. */
+.game-bar,
+.menu-stacked {
   display: none;
 }
 
@@ -1576,6 +1577,33 @@ button.option-moves-toggle {
 
 .arrow.dim {
   opacity: 0.15;
+}
+
+.arrow-badge circle {
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 0.03;
+}
+
+.arrow-badge text {
+  font-size: 0.26px;
+  font-weight: 800;
+  fill: var(--bg);
+}
+
+.arrow-badge.best circle {
+  fill: var(--best-ink);
+}
+
+.arrow-badge.green circle {
+  fill: var(--good-ink);
+}
+
+.arrow-badge.orange circle {
+  fill: var(--mistake-ink);
+}
+
+.arrow-badge.dim {
+  opacity: 0.45;
 }
 
 .mark {
@@ -3859,34 +3887,130 @@ button.fb-option.tile {
   }
 }
 
-/* Portrait windows stack the board above one control bar and the coach card. The page never scrolls: the board
-   takes what is left after the fixed rows and a minimum coach area, and the coach card scrolls inside itself. */
+/* Portrait windows stack a top bar, the board and a strip under it that shows one moment of the coach at a time.
+   The page never scrolls and nothing covers the board: the board takes what is left after the fixed rows and the
+   strip's minimum height, and the strip takes the rest. */
 @media (max-width: 699px), (max-width: 1099px) and (max-aspect-ratio: 23/20) {
+  .in-game {
+    --header-h: 0px;
+    --tabbar-space: 0px;
+  }
+
+  .in-game .app-header,
+  .in-game .tabbar {
+    display: none;
+  }
+
   .layout {
     --bar-h: 36px;
+    --eval-w: 0px;
+    --eval-gap: 0px;
     --eval-h: 14px;
-    --coach-min: max(140px, calc(var(--vh) * 0.22));
-    /* Layout padding, two player bars, the eval bar, the gaps, the control bar, the status line and the panel border. */
-    --stack-chrome: calc(2 * 8px + 2 * var(--bar-h) + var(--eval-h) + 3 * 4px + 8px + 48px + 36px + 2px);
-    --board-size: max(200px, min(calc(100vw - 2 * var(--pad)), calc(var(--vh) - var(--header-h) - var(--tabbar-space) - var(--stack-chrome) - var(--coach-min))));
+    --game-bar-h: 52px;
+    --strip-min: 236px;
+    /* The top bar, the layout gaps and bottom padding, two player bars, a horizontal eval bar and the board column's gaps. */
+    --stack-chrome: calc(var(--game-bar-h) + 3 * 8px + 2 * var(--bar-h) + var(--eval-h) + 3 * 4px);
+    --board-full: max(200px, min(calc(100vw - 2 * var(--pad) - var(--eval-w) - var(--eval-gap)), calc(var(--vh) - var(--header-h) - var(--tabbar-space) - var(--stack-chrome) - var(--strip-min))));
+    --board-size: var(--board-full);
+    --column-w: calc(var(--board-full) + var(--eval-w) + var(--eval-gap));
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
     width: 100%;
     height: calc(var(--vh) - var(--header-h) - var(--tabbar-space));
-    padding: 8px var(--pad);
+    padding: 0 var(--pad) 8px;
     overflow: hidden;
   }
 
-  .in-game .app-header-inner {
-    width: min(var(--content-max), 100%);
+  /* The Why view gives the strip room to explain while the board, smaller, still shows the arrow. */
+  .layout.why-open {
+    --board-size: calc(var(--board-full) * 0.7);
+  }
+
+  .game-bar {
+    display: flex;
+    flex: 0 0 var(--game-bar-h);
+    align-items: center;
+    gap: 4px;
+    align-self: stretch;
+    margin: 0 calc(-1 * var(--pad));
+    padding: 0 calc(var(--pad) - 8px) 0 calc(var(--pad) - 10px);
+    border-bottom: 1px solid var(--line);
+    background: rgba(11, 18, 34, 0.88);
+  }
+
+  button.game-back {
+    width: 44px;
+    height: 44px;
+  }
+
+  .game-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .game-title,
+  .game-opening {
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .game-title {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .game-opening {
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--muted);
+  }
+
+  .game-bar .toolbar {
+    gap: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .game-bar button.tool {
+    width: 44px;
+    height: 44px;
+  }
+
+  #flip,
+  #sound,
+  .toolbar-gap,
+  .tool[data-tip]::after {
+    display: none;
+  }
+
+  .menu {
+    right: 4px;
+    max-height: calc(var(--vh) - var(--game-bar-h) - 16px);
+    overflow-y: auto;
+  }
+
+  .menu-stacked {
+    display: contents;
+  }
+
+  .menu .menu-sound {
+    display: flex;
+  }
+
+  .menu-item,
+  .menu-switch {
+    min-height: 44px;
   }
 
   .board-column {
     flex: 0 0 auto;
     gap: 4px;
-    width: var(--board-size);
+    width: var(--column-w);
     padding: 0;
     border: 0;
     background: none;
@@ -3928,14 +4052,16 @@ button.fb-option.tile {
     margin-left: -7px;
   }
 
+  /* The evaluation bar lies above the board, so the board can take the whole width. */
   .board-area {
     flex-direction: column;
+    align-items: center;
     gap: 4px;
   }
 
   .evalbar {
     flex: 0 0 auto;
-    width: 100%;
+    width: var(--board-size);
     height: var(--eval-h);
     border-radius: 4px;
   }
@@ -3981,128 +4107,30 @@ button.fb-option.tile {
     font-size: 10px;
   }
 
-  .panel {
-    flex: 1 1 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'handle handle'
-      'tabs tools'
-      'prompt prompt'
-      'preview preview'
-      'status status'
-      'body body'
-      'nav nav';
-    width: var(--board-size);
-    min-height: 0;
-    transition: margin-top 0.2s ease, background-color 0.2s, box-shadow 0.2s;
-  }
-
-  /* Grows upward over the board, which stays in place; main.js sets the lift from the panel's measured height. */
-  .panel.expanded {
-    z-index: 20;
-    margin-top: calc(-1 * var(--coach-lift, 0px));
-    background: var(--panel);
-    box-shadow: 0 -12px 32px rgba(2, 6, 23, 0.55);
-  }
-
-  .coach-handle {
-    grid-area: handle;
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius) var(--radius) 0 0;
-    background: none;
-    touch-action: none;
-  }
-
-  /* The row is 24px; the tap area reaches up over the gap to 40px. */
-  .coach-handle::before {
-    content: '';
-    position: absolute;
-    inset: -16px 0 0;
-  }
-
-  .coach-handle::after {
-    content: '';
-    width: 36px;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--line-strong);
-    transition: background-color 0.2s;
-  }
-
-  .coach-handle:hover:not(:disabled) {
-    background: none;
-  }
-
-  .coach-handle:hover:not(:disabled)::after {
-    background: var(--faint);
-  }
-
-  .coach-handle:active:not(:disabled)::after,
-  .panel.expanded .coach-handle::after {
-    background: var(--accent);
-  }
-
-  .coach-handle:focus-visible {
-    outline-offset: -2px;
-  }
-
-  .panel > .tabs {
-    grid-area: tabs;
-    align-self: center;
-    justify-self: start;
-    min-width: 0;
-    gap: 2px;
-    margin: 0 0 0 4px;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--bg-deep);
-  }
-
-  .tabs [role='tab'] {
-    flex: 0 1 auto;
-    min-width: 0;
-    min-height: 36px;
-    padding: 0 12px;
-    border-bottom: 0;
-    border-radius: 6px;
-  }
-
-  .tabs [role='tab'][aria-selected='true'] {
-    background: var(--raised);
-  }
-
-  .panel > .toolbar {
-    grid-area: tools;
-    gap: 0;
-    padding: 4px;
-    border-bottom: 0;
-  }
-
-  .toolbar-gap {
+  /* The strip shows the result and its buttons, so the board stays clear when the game ends. */
+  #game-over,
+  #warning {
     display: none;
   }
 
-  .menu {
-    top: auto;
-    bottom: calc(100% + 6px);
+  .panel {
+    flex: 1 1 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'prompt'
+      'preview'
+      'body'
+      'nav';
+    width: var(--column-w);
+    min-height: 0;
+    container: strip / size;
   }
 
-  /* Expanded, the toolbar is near the top of the screen, so the menu opens downward. */
-  .panel.expanded .menu {
-    top: calc(100% + 6px);
-    bottom: auto;
-  }
-
-  .tool[data-tip]::after {
+  .panel > .tabs,
+  .panel > .status,
+  .coach-tools {
     display: none;
   }
 
@@ -4116,24 +4144,31 @@ button.fb-option.tile {
     margin-bottom: 8px;
   }
 
-  .status {
-    grid-area: status;
-    margin: 0;
-    padding: 8px 12px;
-    border-top: 1px solid var(--line);
-    /* Without an edge, scrolled cards meet the status flush and look tucked under it. */
-    border-bottom: 1px solid var(--line);
-    border-radius: 0;
-    font-size: 0.875rem;
-  }
-
   .tab-panel {
     grid-area: body;
     padding: 12px;
   }
 
-  .coach-tools {
-    margin-bottom: 4px;
+  /* The strip's buttons sit at its foot, in reach of the thumb, whatever the height of the text above them. */
+  #panel-coach {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #panel-coach .coach-body {
+    flex: 1 0 auto;
+  }
+
+  .coach-body > .reveal,
+  .strip-steps,
+  .strip-done,
+  .strip-over-buttons {
+    margin-top: auto;
+  }
+
+  .strip-why,
+  .strip-over {
+    flex: 1 0 auto;
   }
 
   .nav {
@@ -4142,16 +4177,405 @@ button.fb-option.tile {
   }
 
   .nav button {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0;
     align-items: center;
   }
 
-  /* The move arrows live with the move list; on the Coach tab they only show while looking back at a past move. */
+  /* The move buttons show in the strip only while looking back at a past move. */
   .panel:has(#panel-coach:not([hidden])):not(:has(.status.reviewing)) .nav {
     display: none;
   }
+
+  .coach-body {
+    gap: 10px;
+    line-height: 1.4;
+  }
+
+  .strip-status,
+  .strip-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .coach-body .strip-status {
+    padding: 6px 10px;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    background: var(--panel-alt);
+  }
+
+  .coach-body .strip-status.over {
+    border-left-color: var(--blunder-ink);
+  }
+
+  .coach-body .strip-status.reviewing {
+    border-left-color: var(--arrow-blue-ink);
+  }
+
+  .coach-body .strip-grade {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .strip-grade.best {
+    color: var(--best-ink);
+  }
+
+  .strip-grade.good {
+    color: var(--good-ink);
+  }
+
+  .strip-grade.inaccuracy {
+    color: var(--inaccuracy-ink);
+  }
+
+  .strip-grade.mistake {
+    color: var(--mistake-ink);
+  }
+
+  .strip-grade.blunder {
+    color: var(--blunder-ink);
+  }
+
+  /* Smaller than the strip text and one line until tapped; the tap area reaches over the gaps around it. */
+  button.strip-their {
+    position: relative;
+    flex: 0 0 auto;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
+    color: var(--muted);
+    background: none;
+  }
+
+  button.strip-their:hover:not(:disabled) {
+    background: none;
+  }
+
+  button.strip-their::before {
+    content: '';
+    position: absolute;
+    inset: -12px 0 -10px;
+  }
+
+  .strip-their strong {
+    color: var(--ink);
+  }
+
+  .strip-their .strip-grade {
+    font-size: inherit;
+    font-weight: 700;
+  }
+
+  .strip-their[aria-expanded='false'] .strip-their-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+  }
+
+  /* A taller strip has room under the options for the second line, which holds the problem the options answer. */
+  @container strip (min-height: 260px) {
+    .strip-their[aria-expanded='false'] .strip-their-text {
+      -webkit-line-clamp: 2;
+    }
+  }
+
+  .strip-warning {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .coach-body .strip-warning-text {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 3px solid var(--blunder-ink);
+    border-radius: 4px;
+    font-weight: 600;
+    color: var(--blunder-ink);
+    background: var(--panel-alt);
+  }
+
+  .strip-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .strip-label {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .strip-block.turn .strip-label {
+    color: var(--accent);
+  }
+
+  .coach-body .strip-text {
+    margin: 0;
+  }
+
+  .strip-block.turn .strip-text {
+    font-weight: 600;
+  }
+
+  .coach-body .reveal,
+  .strip-done {
+    min-height: 44px;
+  }
+
+  .coach-body .verdict-card {
+    padding: 8px 12px;
+  }
+
+  .coach-body .verdict-card .verdict-reason {
+    display: -webkit-box;
+    margin-top: 4px;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .coach-body .thinking-card {
+    padding: 10px 12px;
+  }
+
+  .strip-chips {
+    display: flex;
+    gap: 6px;
+  }
+
+  button.strip-chip {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 1px solid var(--tone);
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--tone);
+    background: transparent;
+  }
+
+  button.strip-chip:hover:not(:disabled):not([aria-pressed='true']) {
+    background: var(--raised);
+  }
+
+  button.strip-chip[aria-pressed='true'] {
+    color: var(--bg);
+    background: var(--tone);
+  }
+
+  .strip-chip.tone-best,
+  .strip-option-title.tone-best,
+  .strip-why-title.tone-best {
+    --tone: var(--best-ink);
+  }
+
+  .strip-chip.tone-good,
+  .strip-option-title.tone-good,
+  .strip-why-title.tone-good {
+    --tone: var(--good-ink);
+  }
+
+  .strip-chip.tone-mistake,
+  .strip-option-title.tone-mistake,
+  .strip-why-title.tone-mistake {
+    --tone: var(--mistake-ink);
+  }
+
+  .strip-option {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .coach-body .strip-option-title {
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 700;
+    color: var(--tone);
+  }
+
+  .strip-option-reason {
+    color: var(--muted);
+  }
+
+  .strip-steps {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: 8px;
+  }
+
+  .strip-steps button {
+    min-height: 44px;
+  }
+
+  button.strip-step {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    color: var(--muted);
+    background: var(--panel-alt);
+  }
+
+  .strip-step svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  button.strip-why-button {
+    color: var(--accent);
+    border-color: rgba(245, 181, 68, 0.45);
+    background: var(--accent-soft);
+  }
+
+  .strip-why {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .coach-body .strip-why-title {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--tone);
+  }
+
+  .strip-why-title:focus-visible {
+    outline-offset: 4px;
+  }
+
+  .strip-why h3:not(.strip-why-title) {
+    margin: 12px 0 2px;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .coach-body .strip-why p {
+    margin: 0;
+  }
+
+  .strip-why .option-moves-toggle {
+    align-self: flex-start;
+    margin: 8px 0 12px -12px;
+  }
+
+  .coach-body .strip-why .option-line {
+    margin-top: 4px;
+  }
+
+  /* Room above Done when the explanation fills the strip; the toggle keeps its own while the line is hidden. */
+  .coach-body .strip-why > :nth-last-child(2) {
+    margin-bottom: 12px;
+  }
+
+  /* Done stays in reach when the explanation is longer than the strip. */
+  .strip-done {
+    position: sticky;
+    bottom: 0;
+    box-shadow: 0 -8px 16px var(--bg);
+  }
+
+  .strip-over {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .coach-body .strip-over-stats {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  .strip-over-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .strip-over-buttons button {
+    min-height: 44px;
+  }
+
+  .moves-modal[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal.moves-modal {
+    width: 100%;
+    max-width: 100%;
+    height: var(--vh);
+    max-height: none;
+    margin: 0;
+    padding: 8px 0 env(safe-area-inset-bottom);
+    border: 0;
+    border-radius: 0;
+  }
+
+  .moves-modal .confirm-head {
+    align-items: center;
+    margin: 0;
+    padding: 0 8px 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .moves-modal .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .moves-dialog-body {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .moves-dialog-body .moves {
+    padding: 8px 0;
+  }
+
+  .moves-dialog-body .moves li {
+    padding: 2px 16px;
+    font-size: 1rem;
+  }
+
+  .moves-dialog-body .moves .san {
+    min-height: 40px;
+  }
 }
+
 
 /* Phones: a slim logo bar on top, the main tabs in a bar at the bottom, and the game screen drops the logo bar. */
 @media (max-width: 699px) {
@@ -4174,22 +4598,6 @@ button.fb-option.tile {
   .board-column,
   .panel {
     width: 100%;
-  }
-
-  .board-area {
-    align-items: center;
-  }
-
-  .evalbar {
-    width: var(--board-size);
-  }
-
-  .panel > .toolbar {
-    padding: 4px 0;
-  }
-
-  .tabs [role='tab'] {
-    padding: 0 10px;
   }
 
   .in-game .app-header,
@@ -4329,11 +4737,6 @@ button.fb-option.tile {
 
   #home-main:not([hidden]) ~ .app-foot {
     padding-bottom: 64px;
-  }
-
-  .menu-item,
-  .menu-switch {
-    min-height: 40px;
   }
 
   .filter-chips {
@@ -4644,9 +5047,7 @@ button.fb-option.tile {
   .bot-face,
   .bot-check,
   .segment > span,
-  .game-row,
-  .panel,
-  .coach-handle::after {
+  .game-row {
     transition: none;
   }
 

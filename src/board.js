@@ -89,6 +89,20 @@ export function createBoard(root, { getMoves, onMove, onSquareClick }) {
         }),
       );
     }
+    // Badges go on top of every arrow, in the corner of the target square, so a crossing arrow cannot hide one.
+    for (const { from, to, color, badge } of arrows) {
+      if (!badge) continue;
+      const [x, y] = center(to);
+      const cx = Math.min(x + 0.3, 7.78);
+      const cy = Math.max(y - 0.3, 0.22);
+      const dim = focused && !(focused.from === from && focused.to === to);
+      const group = svg('g', { class: `arrow-badge ${color}${dim ? ' dim' : ''}` });
+      group.append(svg('circle', { cx, cy, r: 0.2 }));
+      const label = svg('text', { x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+      label.textContent = badge;
+      group.append(label);
+      overlay.append(group);
+    }
   }
 
   function render() {
